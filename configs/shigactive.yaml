@@ -1,0 +1,107 @@
+study:
+  outputs_dir: outputs
+  variant: adjud
+  default_workflow:
+    - fit:timeseries_glm
+    - reporting
+
+models:
+  aggregate_glm:
+    runner:
+      chains: 4
+      warmup: 1000
+      sampling: 1000
+      parallel_chains: 4
+      seed: null
+      sig_figs: 18
+      show_console: false
+
+  timeseries_glm:
+    moderate_to_severe_definition: appendix_e_moderate_to_severe
+    any_shigellosis_definition: appendix_e_any
+    max_study_day: 8
+    endpoint_bin_width_hours: 6.0
+    prior_profile: baseline
+    gcomp_reps: 100
+    validation:
+      run_leave_one_participant_out: true
+      max_lopo_participants: null
+      prior_profiles:
+        - optimistic
+        - pessimistic
+      compute_log_lik: false
+      compute_posterior_predictive: false
+      compute_prior_predictive: false
+      compute_expected_values: true
+      compute_gcomp: false
+      gcomp_reps: 0
+    runner:
+      chains: 6
+      warmup: 1500
+      sampling: 1000
+      parallel_chains: 6
+      seed: null
+      sig_figs: 18
+      show_console: false
+
+  cfu_estimator:
+    runner:
+      chains: 4
+      warmup: 1000
+      sampling: 1000
+      parallel_chains: 4
+      seed: null
+      sig_figs: 18
+      show_console: false
+
+  endpoint_cut_model:
+    endpoint_definitions:
+      - appendix_e_moderate_to_severe
+      - appendix_e_any
+      - historical_cvd_any_shigellosis
+      - historical_cvd_severe_shigellosis
+      - any3_maclennan
+    max_study_day: 8
+    endpoint_bin_width_hours: 6.0
+    cut_posterior_draw_count: 100
+    cut_pooled_draws_per_fit: 100
+    cut_main_model_name: timeseries_glm
+    cut_fit_concurrency: 4
+    cut_output_tag: ""
+    cut_main_draw_selection_method: random
+    cut_working_draw_selection_method: random
+    severity_source_mode: both
+    cut_duration_working_draws: 4000
+    cut_duration_mc_reps: 20
+    prior_log_lambda_on_mean: -3.871201010907891
+    prior_log_lambda_on_sd: 2.0
+    prior_alpha_on_treatment_sd: 0.5
+    prior_beta_on_treatment_sd: 0.5
+    prior_sigma_on_participant_sd: 0.5
+    prior_beta_fever_on_sd: 1.5
+    prior_log_lambda_off_mean: -3.1780538303479458
+    prior_log_lambda_off_sd: 2.0
+    prior_alpha_off_treatment_sd: 0.5
+    prior_sigma_off_participant_sd: 0.5
+    prior_log_rho_on_mean: 0.0
+    prior_log_rho_on_sd: 1.0
+    prior_log_rho_off_mean: 0.0
+    prior_log_rho_off_sd: 1.0
+    prior_beta_on_mean: 0.0
+    prior_beta_on_sd: 1.5
+    prior_beta_off_mean: 0.0
+    prior_beta_off_sd: 1.5
+    prior_beta_fever_off_sd: 1.5
+    prior_beta_off_treatment_sd: 0.5
+    validation:
+      k_grid: [25, 50, 100, 200]
+      compare_methods: [random]
+      use_existing_auxiliary_fits: false
+    runner:
+      chains: 4
+      warmup: 1000
+      sampling: 1000
+      parallel_chains: 4
+      seed: null
+      sig_figs: 18
+      show_console: false

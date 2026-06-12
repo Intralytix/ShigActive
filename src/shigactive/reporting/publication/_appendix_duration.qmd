@@ -1,0 +1,67 @@
+# Appendix A. Duration Definitions {-}
+
+```{python}
+#| echo: false
+from shigactive.reporting.publication.publication_render_context import build_endpoint_definition_rules_df
+
+endpoint_definition_rules_df = build_endpoint_definition_rules_df()
+```
+
+```{python}
+#| label: tbl-duration-definitions
+#| tbl-cap: "Operational endpoint definitions used to compute shigellosis duration in the modular duration analysis. The rule summaries are generated from the same coded thresholds used in the endpoint-construction pipeline."
+display(endpoint_definition_rules_df.style.hide(axis="index"))
+```
+
+# Appendix B. Duration Recursion {-}
+
+This appendix gives the closed-form interval recursion used in the
+shigellosis-duration contrasts.
+
+Consider one interval of length $\Delta$ on which the onset and offset hazards
+are constant at $h^{(on)}$ and $h^{(off)}$. Let $p(\tau)$ denote the
+probability of being in the qualified state at elapsed time $\tau$ within the
+interval, with interval-start probability $p(0)=p_0$. For a two-state
+continuous-time Markov process,
+
+$$
+\frac{d}{d\tau}p(\tau) = h^{(on)}\{1-p(\tau)\} - h^{(off)}p(\tau)
+$$ {#eq-app-ode}
+
+Writing $h = h^{(on)} + h^{(off)}$ and
+$\pi = h^{(on)} / \{h^{(on)} + h^{(off)}\}$, the differential equation above becomes
+
+$$
+\frac{d}{d\tau}p(\tau) = h\{\pi - p(\tau)\}
+$$ {#eq-app-ode-reduced}
+
+which has solution
+
+$$
+p(\tau) = \pi + (p_0 - \pi)e^{-h\tau}
+$$ {#eq-app-solution}
+
+Therefore the interval-end probability of being qualified is
+
+$$
+p_{end} = p(\Delta) = \pi + (p_0 - \pi)e^{-h\Delta}
+$$ {#eq-app-end}
+
+The expected qualified time accumulated during the interval is the integral of
+$p(\tau)$ over $[0,\Delta]$:
+
+$$
+\mathbb{E}(T_{qual}) = \int_0^{\Delta} p(\tau)\, d\tau
+$$ {#eq-app-integral}
+
+Substituting the solution above into the integral expression above gives
+
+$$
+\mathbb{E}(T_{qual}) = \pi \Delta + (p_0 - \pi)\frac{1-e^{-h\Delta}}{h}
+$$ {#eq-app-expected-time}
+
+The manuscript contrasts in expected shigellosis duration are obtained by
+iterating the interval-end probability recursion and the expected-time recursion
+over the modeled intervals for each posterior draw, with interval-specific
+hazards determined by the onset and offset hazard definitions in the duration
+section of the main text.

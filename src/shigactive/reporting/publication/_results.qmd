@@ -1,0 +1,934 @@
+
+```{python}
+#| echo: false
+from shigactive.reporting.publication.publication_render_context import build_results_context
+
+globals().update(build_results_context())
+
+
+EXPORT_PUBLICATION_FIGURES = False
+
+
+def _fail_missing(command: str) -> None:
+    raise RuntimeError(
+        "Missing required artifacts for the results report. "
+        f"Run `{command}` before `python -m shigactive render-publications`."
+    )
+
+
+def _finalize_figure(fig, stem: str | None = None) -> None:
+    plt.show()
+    if stem is not None:
+        save_publication_figure(fig, figure_dir=publication_figure_dir, stem=stem)
+    plt.close(fig)
+
+
+def _save_only(fig, stem: str) -> None:
+    save_publication_figure(fig, figure_dir=publication_figure_dir, stem=stem)
+    plt.close(fig)
+
+
+def _save_prior_panel(
+    *,
+    var_name: str,
+    stem: str,
+    title: str,
+    coord_name: str | None = None,
+    coord_value: int | None = None,
+) -> None:
+    if ts_primary is None:
+        return
+    fig = render_prior_posterior_panel(
+        idata=primary_idata,
+        var_name=var_name,
+        title=title,
+        coord_name=coord_name,
+        coord_value=coord_value,
+    )
+    _save_only(fig, stem)
+
+
+def _plot_participant_severity_arm(*, arm_label: str, color: str, stem: str) -> None:
+    fig = render_participant_severity_arm_figure(
+        severity_participant_df=severity_participant_df,
+        arm_label=arm_label,
+        color=color,
+    )
+    if fig is None:
+        _fail_missing("python -m shigactive fit-timeseries")
+    _finalize_figure(fig, stem)
+
+
+def _render_prior_posterior(
+    *,
+    var_names: list[str],
+    stem: str,
+    titles: list[str] | None = None,
+) -> None:
+    if ts_primary is None:
+        _fail_missing("python -m shigactive fit-timeseries")
+    _, fig = plot_publication_prior_posterior(
+        idata=primary_idata,
+        var_names=var_names,
+    )
+    if titles is not None:
+        for ax, title in zip(fig.axes, titles, strict=False):
+            ax.set_title(title)
+    _finalize_figure(fig, stem)
+
+
+severity_prior_titles = [
+    r"$\sigma_{rw}$",
+    r"$\sigma_{\epsilon}$",
+    r"$\sigma_{\delta}$",
+]
+stool_grade_prior_titles = [
+    r"$\lambda_g$",
+    r"$\kappa_1$",
+    r"$\kappa_2$",
+]
+dysentery_prior_titles = [
+    r"$\alpha_d$",
+    r"$\lambda_d$",
+]
+stool_weight_prior_titles = [
+    r"$\alpha_w$",
+    r"$\lambda_w$",
+    r"$r_w$",
+]
+shedding_latent_prior_titles = [
+    r"$\alpha_{shed}$",
+    r"$\lambda_{shed}$",
+    r"$\sigma_{shed}$",
+    r"$\delta$",
+]
+shedding_binary_prior_titles = [
+    r"$\alpha_{dir}$",
+    r"$\beta_{dir}$",
+    r"$\alpha_{enr}$",
+    r"$\beta_{enr}$",
+]
+```
+
+
+### Severity and Treatment Effects
+
+#### Prior vs Posterior
+
+```{python}
+#| include: false
+if ts_primary is not None:
+    _save_prior_panel(var_name="severity_smoothing", stem="fig_results_severity_smoothing_prior_posterior", title=r"$\sigma_{rw}$")
+    _save_prior_panel(var_name="severity_sigma", stem="fig_results_severity_sigma_prior_posterior", title=r"$\sigma_{\epsilon}$")
+    _save_prior_panel(var_name="day_residual_sigma", stem="fig_results_day_residual_sigma_prior_posterior", title=r"$\sigma_{\delta}$")
+```
+
+::: {#fig-severity-prior-posterior layout-ncol=3}
+
+![(A)](_generated_figures/fig_results_severity_smoothing_prior_posterior.png)
+
+![(B)](_generated_figures/fig_results_severity_sigma_prior_posterior.png)
+
+![(C)](_generated_figures/fig_results_day_residual_sigma_prior_posterior.png)
+
+Prior-versus-posterior summaries for the severity-process hyperparameters. (A) Random-walk innovation scale $\sigma_{rw}$. This parameter controls the day-to-day smoothness of the severity trajectory. (B) Participant random-effect scale $\sigma_{\epsilon}$. This parameter captures between-participant variability. (C) Participant-day random-effect scale $\sigma_{\delta}$. This parameter captures within-participant day-level variability.
+:::
+
+#### Severity Trajectories
+
+```{python}
+#| include: false
+if not trajectory_results_df.empty and not severity_trajectory_df.empty:
+    fig = render_severity_trajectory_figure(
+        severity_trajectory_df=severity_trajectory_df,
+    )
+    if fig is not None:
+        _save_only(fig, "fig_results_severity_trajectory")
+    fig = render_treatment_effect_trajectory_figure(
+        trajectory_results_df=trajectory_results_df,
+    )
+    if fig is not None:
+        _save_only(fig, "fig_results_treatment_effects_trajectory")
+```
+
+::: {#fig-severity-trajectories layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_severity_trajectory.png)
+
+![(B)](_generated_figures/fig_results_treatment_effects_trajectory.png)
+
+Severity trajectories and treatment effects. (A) Posterior mean severity trajectories for placebo and treatment groups over study day with 95% credible intervals. (B) Day-specific treatment effects over study day; negative values indicate lower severity under active treatment.
+:::
+
+#### Participant-Level Severity
+
+```{python}
+#| include: false
+if not severity_participant_df.empty:
+    fig = render_participant_severity_arm_figure(
+        severity_participant_df=severity_participant_df,
+        arm_label="Control",
+        color="#4c78a8",
+        title="Placebo group severity trajectories by participant",
+    )
+    if fig is not None:
+        _save_only(fig, "fig_results_control_participant_severity")
+    fig = render_participant_severity_arm_figure(
+        severity_participant_df=severity_participant_df,
+        arm_label="Treatment",
+        color="#f58518",
+        title="Treatment group severity trajectories by participant",
+    )
+    if fig is not None:
+        _save_only(fig, "fig_results_treatment_participant_severity")
+```
+
+::: {.column-page}
+
+::: {#fig-participant-severity layout="[[1],[1]]"}
+
+![(A)](_generated_figures/fig_results_control_participant_severity.png)
+
+![(B)](_generated_figures/fig_results_treatment_participant_severity.png)
+
+Participant severity trajectories. (A) Placebo-group severity trajectories by participant. (B) Treatment-group severity trajectories by participant. Within each panel, each subplot shows the posterior mean and 95% credible interval for one participant-specific severity trajectory $s_i$.
+:::
+
+:::
+
+### Loose-Stool Count
+
+#### Prior vs Posterior
+
+```{python}
+#| fig-cap: 'Prior-versus-posterior summary for the loose-stool count intercept $\alpha_c$ from the Poisson observation model.'
+_render_prior_posterior(
+    var_names=["stool_count_intercept"],
+    stem="fig_results_loose_stool_prior_posterior",
+    titles=[r"$\alpha_c$"],
+)
+```
+
+#### PPCs
+
+```{python}
+#| include: false
+if ts_primary is not None and "stool_loose_count_day_rep" in ts_pp_vars and pbo_obs_day and tx_obs_day:
+    save_publication_figure(plot_ppc_rootogram(
+        idata=primary_idata,
+        var_name="stool_loose_count_day",
+        title="Placebo",
+        group="posterior_predictive",
+        coords={"observation_day": pbo_obs_day},
+        tail_min_count=3,
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_loose_stool_ppc_placebo",
+    )
+    save_publication_figure(plot_ppc_rootogram(
+        idata=primary_idata,
+        var_name="stool_loose_count_day",
+        title="Treatment",
+        group="posterior_predictive",
+        coords={"observation_day": tx_obs_day},
+        tail_min_count=3,
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_loose_stool_ppc_treatment",
+    )
+```
+
+::: {#fig-loose-stool-ppc layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_loose_stool_ppc_placebo.png)
+
+![(B)](_generated_figures/fig_results_loose_stool_ppc_treatment.png)
+
+Loose-stool posterior predictive checks. (A) Rootogram posterior predictive check for placebo loose-stool counts. (B) Rootogram posterior predictive check for treatment loose-stool counts.
+:::
+
+#### Treatment Contrast
+
+```{python}
+#| fig-cap: 'Posterior distribution of the treatment-minus-placebo contrast in mean loose stools. Negative values indicate lower loose-stool burden under active treatment.'
+if ts_primary is None or "marg_loose_stools_contrast" not in ts_pp_vars:
+    _fail_missing("python -m shigactive fit-timeseries")
+else:
+    draws = posterior_predictive_1d(primary_idata, "marg_loose_stools_contrast")
+    fig = render_publication_contrast_kde(
+        draws=draws,
+        xlabel="# Loose Stools",
+        var_name="delta_loose_stools",
+        kind="hist",
+        bins=74,
+    )
+    _finalize_figure(fig, "fig_results_loose_stool_contrast")
+```
+
+### Stool Grade
+
+
+#### Prior vs Posterior
+
+```{python}
+#| include: false
+if ts_primary is not None:
+    _save_prior_panel(var_name="categorical_stool_loading", stem="fig_results_categorical_stool_loading_prior_posterior", title=r"$\lambda_g$")
+    _save_prior_panel(var_name="cutpoints", coord_name="cutpoint", coord_value=1, stem="fig_results_cutpoint1_prior_posterior", title=r"$\kappa_1$")
+    _save_prior_panel(var_name="cutpoints", coord_name="cutpoint", coord_value=2, stem="fig_results_cutpoint2_prior_posterior", title=r"$\kappa_2$")
+```
+
+::: {#fig-stool-grade-prior-posterior layout-ncol=3}
+
+![(A)](_generated_figures/fig_results_categorical_stool_loading_prior_posterior.png)
+
+![(B)](_generated_figures/fig_results_cutpoint1_prior_posterior.png)
+
+![(C)](_generated_figures/fig_results_cutpoint2_prior_posterior.png)
+
+Prior-versus-posterior summaries for the stool-grade observation model. (A) Severity loading $\lambda_g$. This loading links severity to worsening stool grade. (B) Ordered cutpoint $\kappa_1$. (C) Ordered cutpoint $\kappa_2$.
+:::
+
+#### PPCs
+
+```{python}
+#| include: false
+if ts_primary is not None and "grade_rep" in ts_pp_vars and pbo_obs_event and tx_obs_event:
+    save_publication_figure(plot_ppc_pava(
+        idata=primary_idata,
+        var_name="grade",
+        title="Placebo",
+        group="posterior_predictive",
+        coords={"observation_event": pbo_obs_event},
+        data_type="ordinal",
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_stool_grade_ppc_placebo",
+    )
+    save_publication_figure(plot_ppc_pava(
+        idata=primary_idata,
+        var_name="grade",
+        title="Treatment",
+        group="posterior_predictive",
+        coords={"observation_event": tx_obs_event},
+        data_type="ordinal",
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_stool_grade_ppc_treatment",
+    )
+```
+
+::: {#fig-stool-grade-ppc layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_stool_grade_ppc_placebo.png)
+
+![(B)](_generated_figures/fig_results_stool_grade_ppc_treatment.png)
+
+Stool-grade posterior predictive checks. (A) Ordinal posterior predictive check for placebo stool grades. (B) Ordinal posterior predictive check for treatment stool grades.
+:::
+
+### Dysentery
+
+#### Prior vs Posterior
+
+```{python}
+#| include: false
+if ts_primary is not None:
+    _save_prior_panel(var_name="dysentery_intercept", stem="fig_results_dysentery_intercept_prior_posterior", title=r"$\alpha_d$")
+    _save_prior_panel(var_name="dysentery_loading", stem="fig_results_dysentery_loading_prior_posterior", title=r"$\lambda_d$")
+```
+
+::: {#fig-dysentery-prior-posterior layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_dysentery_intercept_prior_posterior.png)
+
+![(B)](_generated_figures/fig_results_dysentery_loading_prior_posterior.png)
+
+Prior-versus-posterior summaries for the dysentery observation model. (A) Dysentery intercept $\alpha_d$. This parameter captures baseline dysentery risk near the severity anchor. (B) Dysentery loading $\lambda_d$. This parameter links severity to dysentery risk.
+:::
+
+#### Treatment Contrast
+
+```{python}
+#| fig-cap: 'Posterior distribution of the treatment-minus-placebo contrast in mean dysenteric stools. Negative values indicate lower dysenteric-stool burden under active treatment.'
+if ts_primary is None or "marg_dysenteric_stools_contrast" not in ts_pp_vars:
+    _fail_missing("python -m shigactive fit-timeseries")
+else:
+    draws = posterior_predictive_1d(primary_idata, "marg_dysenteric_stools_contrast")
+    fig = render_publication_contrast_kde(
+        draws=draws,
+        xlabel="# Dysenteric Stools",
+        var_name="delta_dysentery",
+        kind="hist",
+        bins=60,
+    )
+    _finalize_figure(fig, "fig_results_dysentery_contrast")
+```
+
+#### PPCs
+
+```{python}
+#| include: false
+if ts_primary is not None and "dysentery_rep" in ts_pp_vars and pbo_obs_event and tx_obs_event:
+    save_publication_figure(plot_ppc_pava(
+        idata=primary_idata,
+        var_name="dysentery",
+        title="Placebo",
+        group="posterior_predictive",
+        data_type="binary",
+        coords={"observation_event": pbo_obs_event},
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_dysentery_ppc_placebo",
+    )
+    save_publication_figure(plot_ppc_pava(
+        idata=primary_idata,
+        var_name="dysentery",
+        title="Treatment",
+        group="posterior_predictive",
+        data_type="binary",
+        coords={"observation_event": tx_obs_event},
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_dysentery_ppc_treatment",
+    )
+```
+
+::: {#fig-dysentery-ppc layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_dysentery_ppc_placebo.png)
+
+![(B)](_generated_figures/fig_results_dysentery_ppc_treatment.png)
+
+Dysentery posterior predictive checks. (A) Binary posterior predictive check for placebo dysentery outcomes. (B) Binary posterior predictive check for treatment dysentery outcomes.
+:::
+
+### Stool Weight
+
+#### Prior vs Posterior
+
+```{python}
+#| include: false
+if ts_primary is not None:
+    _save_prior_panel(var_name="w_int", stem="fig_results_w_int_prior_posterior", title=r"$\alpha_w$")
+    _save_prior_panel(var_name="w_load", stem="fig_results_w_load_prior_posterior", title=r"$\lambda_w$")
+    _save_prior_panel(var_name="w_shape", stem="fig_results_w_shape_prior_posterior", title=r"$r_w$")
+```
+
+::: {#fig-stool-weight-prior-posterior layout-ncol=3}
+
+![(A)](_generated_figures/fig_results_w_int_prior_posterior.png)
+
+![(B)](_generated_figures/fig_results_w_load_prior_posterior.png)
+
+![(C)](_generated_figures/fig_results_w_shape_prior_posterior.png)
+
+Prior-versus-posterior summaries for the stool-weight observation model. (A) Stool-weight intercept $\alpha_w$. (B) Severity loading $\lambda_w$. This parameter links severity to expected stool weight. (C) Gamma shape parameter $r_w$.
+:::
+
+#### PPCs
+
+```{python}
+#| include: false
+if ts_primary is not None and "stool_weight_rep" in ts_pp_vars and pbo_obs_weight and tx_obs_weight:
+    weight_obs = np.asarray(primary_idata.observed_data["stool_weight"].values, dtype=float)
+    weight_rep = np.asarray(primary_idata.posterior_predictive["stool_weight_rep"].values, dtype=float)
+    pbo_obs_vals = weight_obs[np.array(pbo_obs_weight) - 1]
+    tx_obs_vals = weight_obs[np.array(tx_obs_weight) - 1]
+    weight_xlim_a = publication_weight_xlim(observed=pbo_obs_vals, replicated=weight_rep)
+    weight_xlim_b = publication_weight_xlim(observed=tx_obs_vals, replicated=weight_rep)
+    save_publication_figure(plot_ppc_kinds(
+        idata=primary_idata,
+        var_name="stool_weight",
+        title="Placebo KDE",
+        group="posterior_predictive",
+        kinds=["kde"],
+        xlim=weight_xlim_a,
+        coords={"observation_weight": pbo_obs_weight},
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_stool_weight_ppc_placebo_kde",
+    )
+    save_publication_figure(plot_ppc_kinds(
+        idata=primary_idata,
+        var_name="stool_weight",
+        title="Placebo ECDF",
+        group="posterior_predictive",
+        kinds=["ecdf"],
+        xlim=weight_xlim_a,
+        coords={"observation_weight": pbo_obs_weight},
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_stool_weight_ppc_placebo_ecdf",
+    )
+    save_publication_figure(plot_ppc_kinds(
+        idata=primary_idata,
+        var_name="stool_weight",
+        title="Treatment KDE",
+        group="posterior_predictive",
+        kinds=["kde"],
+        xlim=weight_xlim_b,
+        coords={"observation_weight": tx_obs_weight},
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_stool_weight_ppc_treatment_kde",
+    )
+    save_publication_figure(plot_ppc_kinds(
+        idata=primary_idata,
+        var_name="stool_weight",
+        title="Treatment ECDF",
+        group="posterior_predictive",
+        kinds=["ecdf"],
+        xlim=weight_xlim_b,
+        coords={"observation_weight": tx_obs_weight},
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_stool_weight_ppc_treatment_ecdf",
+    )
+```
+
+::: {#fig-stool-weight-ppc layout="[[1,1],[1,1]]"}
+
+![(A)](_generated_figures/fig_results_stool_weight_ppc_placebo_kde.png)
+
+![(B)](_generated_figures/fig_results_stool_weight_ppc_placebo_ecdf.png)
+
+![(C)](_generated_figures/fig_results_stool_weight_ppc_treatment_kde.png)
+
+![(D)](_generated_figures/fig_results_stool_weight_ppc_treatment_ecdf.png)
+
+Stool-weight posterior predictive checks. (A) Placebo KDE-based event-level posterior predictive check. (B) Placebo ECDF-based event-level posterior predictive check. (C) Treatment KDE-based event-level posterior predictive check. (D) Treatment ECDF-based event-level posterior predictive check.
+:::
+
+#### Treatment Contrast
+
+```{python}
+#| include: false
+if ts_primary is None or "marg_total_stool_weight_contrast" not in ts_pp_vars:
+    _fail_missing("python -m shigactive fit-timeseries")
+else:
+    draws = posterior_predictive_1d(primary_idata, "marg_total_stool_weight_contrast")
+    fig = render_publication_contrast_kde(
+        draws=draws,
+        xlabel="Stool Weight (g)",
+        var_name="delta_stool_weight",
+        kind="hist",
+    )
+    _save_only(fig, "fig_results_stool_weight_contrast_hist")
+    fig = render_publication_contrast_kde(
+        draws=draws,
+        xlabel="Stool Weight (g)",
+        var_name="delta_stool_weight",
+        kind="kde",
+    )
+    _save_only(fig, "fig_results_stool_weight_contrast_kde")
+```
+
+::: {#fig-stool-weight-contrast layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_stool_weight_contrast_hist.png)
+
+![(B)](_generated_figures/fig_results_stool_weight_contrast_kde.png)
+
+Posterior distribution of the treatment-minus-placebo contrast in mean stool weight. Negative values indicate lower stool-weight burden under active treatment. (A) Histogram view. (B) KDE view.
+:::
+
+### Shigella Shedding
+
+#### Prior vs Posterior
+
+```{python}
+#| include: false
+if ts_primary is not None:
+    _save_prior_panel(var_name="cfu_int", stem="fig_results_cfu_int_prior_posterior", title=r"$\alpha_{shed}$")
+    _save_prior_panel(var_name="cfu_load", stem="fig_results_cfu_load_prior_posterior", title=r"$\lambda_{shed}$")
+    _save_prior_panel(var_name="cfu_sample_sigma", stem="fig_results_cfu_sample_sigma_prior_posterior", title=r"$\sigma_{shed}$")
+    _save_prior_panel(var_name="conversion_factor", stem="fig_results_conversion_factor_prior_posterior", title=r"$\delta$")
+    _save_prior_panel(var_name="alpha_direct", stem="fig_results_alpha_direct_prior_posterior", title=r"$\alpha_{dir}$")
+    _save_prior_panel(var_name="beta_direct", stem="fig_results_beta_direct_prior_posterior", title=r"$\beta_{dir}$")
+    _save_prior_panel(var_name="alpha_enrich", stem="fig_results_alpha_enrich_prior_posterior", title=r"$\alpha_{enr}$")
+    _save_prior_panel(var_name="beta_enrich", stem="fig_results_beta_enrich_prior_posterior", title=r"$\beta_{enr}$")
+```
+
+::: {#fig-microbiology-latent-prior-posterior layout="[[1,1],[1,1]]"}
+
+![(A)](_generated_figures/fig_results_cfu_int_prior_posterior.png)
+
+![(B)](_generated_figures/fig_results_cfu_load_prior_posterior.png)
+
+![(C)](_generated_figures/fig_results_cfu_sample_sigma_prior_posterior.png)
+
+![(D)](_generated_figures/fig_results_conversion_factor_prior_posterior.png)
+
+Prior-versus-posterior summaries for the latent shedding and plate-count parameters. (A) Latent shedding intercept $\alpha_{shed}$. (B) Severity loading $\lambda_{shed}$. This parameter links severity to latent shedding burden. (C) Sample-level dispersion $\sigma_{shed}$. (D) SS-to-MAC conversion shift $\delta$.
+:::
+
+::: {#fig-microbiology-binary-prior-posterior layout="[[1,1],[1,1]]"}
+
+![(A)](_generated_figures/fig_results_alpha_direct_prior_posterior.png)
+
+![(B)](_generated_figures/fig_results_beta_direct_prior_posterior.png)
+
+![(C)](_generated_figures/fig_results_alpha_enrich_prior_posterior.png)
+
+![(D)](_generated_figures/fig_results_beta_enrich_prior_posterior.png)
+
+Prior-versus-posterior summaries for the binary assay submodels. (A) Direct-growth intercept $\alpha_{dir}$. (B) Direct-growth burden effect $\beta_{dir}$. (C) Enrichment-growth intercept $\alpha_{enr}$. (D) Enrichment-growth burden effect $\beta_{enr}$.
+:::
+
+#### PPCs
+
+```{python}
+#| include: false
+if ts_primary is not None and "direct_growth_rep" in ts_pp_vars and pbo_obs_cfu and tx_obs_cfu:
+    save_publication_figure(plot_ppc_pava(
+        idata=primary_idata,
+        var_name="direct_growth",
+        title="Placebo",
+        group="posterior_predictive",
+        data_type="binary",
+        coords={"observation_cfu": pbo_obs_cfu},
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_direct_growth_ppc_placebo",
+    )
+    save_publication_figure(plot_ppc_pava(
+        idata=primary_idata,
+        var_name="direct_growth",
+        title="Treatment",
+        group="posterior_predictive",
+        data_type="binary",
+        coords={"observation_cfu": tx_obs_cfu},
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_direct_growth_ppc_treatment",
+    )
+```
+
+::: {#fig-direct-growth-ppc layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_direct_growth_ppc_placebo.png)
+
+![(B)](_generated_figures/fig_results_direct_growth_ppc_treatment.png)
+
+Direct-growth posterior predictive checks. (A) Binary posterior predictive check for placebo direct-growth outcomes. (B) Binary posterior predictive check for treatment direct-growth outcomes.
+:::
+
+```{python}
+#| include: false
+if ts_primary is not None and "enrichment_growth_rep" in ts_pp_vars and pbo_obs_cfu and tx_obs_cfu:
+    save_publication_figure(plot_ppc_pava(
+        idata=primary_idata,
+        var_name="enrichment_growth",
+        title="Placebo",
+        group="posterior_predictive",
+        data_type="binary",
+        coords={"observation_cfu": pbo_obs_cfu},
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_enrichment_growth_ppc_placebo",
+    )
+    save_publication_figure(plot_ppc_pava(
+        idata=primary_idata,
+        var_name="enrichment_growth",
+        title="Treatment",
+        group="posterior_predictive",
+        data_type="binary",
+        coords={"observation_cfu": tx_obs_cfu},
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_enrichment_growth_ppc_treatment",
+    )
+```
+
+::: {#fig-enrichment-growth-ppc layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_enrichment_growth_ppc_placebo.png)
+
+![(B)](_generated_figures/fig_results_enrichment_growth_ppc_treatment.png)
+
+Enrichment-growth posterior predictive checks. (A) Binary posterior predictive check for placebo enrichment-growth outcomes. (B) Binary posterior predictive check for treatment enrichment-growth outcomes.
+:::
+
+```{python}
+#| include: false
+if (
+    ts_primary is not None
+    and "ss_counts_rep" in ts_pp_vars
+    and hasattr(primary_idata, "observed_data")
+    and "ss_counts" in primary_idata.observed_data
+    and pbo_obs_ss_plate
+    and tx_obs_ss_plate
+):
+    save_publication_figure(plot_ppc_rootogram(
+        idata=primary_idata,
+        var_name="ss_counts",
+        title="Placebo",
+        group="posterior_predictive",
+        coords={"ss_plate": pbo_obs_ss_plate},
+        tail_min_count=3,
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_ss_counts_ppc_placebo",
+    )
+    save_publication_figure(plot_ppc_rootogram(
+        idata=primary_idata,
+        var_name="ss_counts",
+        title="Treatment",
+        group="posterior_predictive",
+        coords={"ss_plate": tx_obs_ss_plate},
+        tail_min_count=4,
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_ss_counts_ppc_treatment",
+    )
+```
+
+::: {#fig-ss-counts-ppc layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_ss_counts_ppc_placebo.png)
+
+![(B)](_generated_figures/fig_results_ss_counts_ppc_treatment.png)
+
+SS-plate count posterior predictive checks. (A) Rootogram posterior predictive check for placebo SS-plate counts. (B) Rootogram posterior predictive check for treatment SS-plate counts.
+:::
+
+```{python}
+#| include: false
+if (
+    ts_primary is not None
+    and "mac_counts_rep" in ts_pp_vars
+    and hasattr(primary_idata, "observed_data")
+    and "mac_counts" in primary_idata.observed_data
+    and pbo_obs_mac_plate
+    and tx_obs_mac_plate
+):
+    save_publication_figure(plot_ppc_rootogram(
+        idata=primary_idata,
+        var_name="mac_counts",
+        title="Placebo",
+        group="posterior_predictive",
+        coords={"mac_plate": pbo_obs_mac_plate},
+        tail_min_count=3,
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_mac_counts_ppc_placebo",
+    )
+    save_publication_figure(plot_ppc_rootogram(
+        idata=primary_idata,
+        var_name="mac_counts",
+        title="Treatment",
+        group="posterior_predictive",
+        coords={"mac_plate": tx_obs_mac_plate},
+        tail_min_count=3,
+    ),
+        figure_dir=publication_figure_dir,
+        stem="fig_results_mac_counts_ppc_treatment",
+    )
+```
+
+::: {#fig-mac-counts-ppc layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_mac_counts_ppc_placebo.png)
+
+![(B)](_generated_figures/fig_results_mac_counts_ppc_treatment.png)
+
+MAC-plate count posterior predictive checks. (A) Rootogram posterior predictive check for placebo MAC-plate counts. (B) Rootogram posterior predictive check for treatment MAC-plate counts.
+:::
+
+#### Treatment Contrast
+
+```{python}
+#| fig-cap: 'Posterior distribution of the treatment-minus-placebo contrast in mean log CFU. Negative values indicate lower mean shedding burden under active treatment.'
+if ts_primary is None or "marg_mean_log_cfu_contrast" not in ts_pp_vars:
+    _fail_missing("python -m shigactive fit-timeseries")
+else:
+    draws = posterior_predictive_1d(primary_idata, "marg_mean_log_cfu_contrast")
+    fig = render_publication_contrast_kde(
+        draws=draws,
+        xlabel=r"Mean $\log_{10}(\mathrm{CFU}/\mathrm{g})$",
+        var_name="delta_log_cfu",
+        kind="kde",
+    )
+    _finalize_figure(fig, "fig_results_mean_log_cfu_contrast")
+```
+
+### Shigellosis Duration
+
+
+```{python}
+#| tbl-cap: "Posterior summaries for the shigellosis-duration models. The onset and offset severity coefficients summarize how severity changes the duration-transition process within each clinical definition, while the duration contrast gives the treatment-minus-placebo effect on expected shigellosis duration in hours."
+if endpoint_parameter_df.empty:
+    _fail_missing("python -m shigactive fit-endpoint-cut")
+else:
+    display(endpoint_parameter_df.style.hide(axis="index"))
+```
+
+#### Treatment Contrasts
+
+```{python}
+#| include: false
+draws_a = endpoint_contrast_draws(
+    endpoint_bundles=endpoint_bundles,
+    endpoint_definition="appendix_e_moderate_to_severe",
+)
+draws_b = endpoint_contrast_draws(
+    endpoint_bundles=endpoint_bundles,
+    endpoint_definition="appendix_e_any",
+)
+draws_c = endpoint_contrast_draws(
+    endpoint_bundles=endpoint_bundles,
+    endpoint_definition="any3_maclennan",
+)
+if not any(draws is None or draws.size == 0 for draws in [draws_a, draws_b, draws_c]):
+    duration_xlim = full_range_xlim(
+        arrays=[draws_a, draws_b, draws_c],
+        pad_fraction=0.08,
+    )
+    fig = render_publication_contrast_kde(
+        draws=draws_a,
+        xlabel="Duration Contrast (hours)",
+        title="Appendix E Moderate/Severe",
+        var_name="delta_duration_modsev",
+        kind="kde",
+        xlim=duration_xlim,
+    )
+    _save_only(fig, "fig_results_duration_contrast_modsev")
+    fig = render_publication_contrast_kde(
+        draws=draws_b,
+        xlabel="Duration Contrast (hours)",
+        title="Appendix E Any",
+        var_name="delta_duration_any",
+        kind="kde",
+        xlim=duration_xlim,
+    )
+    _save_only(fig, "fig_results_duration_contrast_any")
+    fig = render_publication_contrast_kde(
+        draws=draws_c,
+        xlabel="Duration Contrast (hours)",
+        title="MacLennan",
+        var_name="delta_duration_maclennan",
+        kind="kde",
+        xlim=duration_xlim,
+    )
+    _save_only(fig, "fig_results_duration_contrast_maclennan")
+```
+
+::: {#fig-duration-contrasts layout="[[1],[1],[1]]"}
+
+![(A)](_generated_figures/fig_results_duration_contrast_modsev.png)
+
+![(B)](_generated_figures/fig_results_duration_contrast_any.png)
+
+![(C)](_generated_figures/fig_results_duration_contrast_maclennan.png)
+
+::: {}
+:::
+
+Shigellosis-duration treatment contrasts. (A) Treatment contrast in mean duration under the Appendix E moderate/severe definition. (B) Treatment contrast in mean duration under the Appendix E any-shigellosis definition. (C) Treatment contrast in mean duration under the MacLennan consensus definition. Negative values indicate shorter expected duration under active treatment.
+:::
+
+### Validation
+
+Prespecified validation analyses assessed sensitivity of the estimated treatment
+effect to alternative prior means and to omission of individual participants.
+
+#### Prior Sensitivity
+
+```{python}
+#| fig-cap: "The baseline fit is shown alongside the prespecified prior-mean sensitivity fits. Lines show posterior means and shaded bands show 95% credible intervals for the day-specific treatment effects."
+if prior_sensitivity_df.empty:
+    _fail_missing("python -m shigactive validate-timeseries")
+else:
+    fig, ax = plt.subplots(figsize=(12.8, 4.8), layout="constrained")
+    palette = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#17becf"]
+    x = np.arange(trajectory_results_df.shape[0])
+    baseline_draws = np.asarray(primary_idata.posterior["treatment_effects_full"].values, dtype=float)
+    baseline_draws = baseline_draws.reshape(-1, baseline_draws.shape[-1])
+    baseline_mean = np.mean(baseline_draws, axis=0)
+    baseline_q025 = np.quantile(baseline_draws, 0.025, axis=0)
+    baseline_q975 = np.quantile(baseline_draws, 0.975, axis=0)
+    ax.plot(x, baseline_mean, color="#111111", lw=2.4, label="baseline")
+    ax.fill_between(x, baseline_q025, baseline_q975, color="#111111", alpha=0.12)
+    for idx, (_, profile_df) in enumerate(prior_sensitivity_curve_df.groupby("prior_profile", sort=True)):
+        fit_df = profile_df.sort_values("study_day")
+        color = palette[idx % len(palette)]
+        prior_profile = str(fit_df["prior_profile"].iloc[0])
+        prior_mean = float(fit_df["prior_treatment_effect_mean"].iloc[0])
+        ax.plot(x, fit_df["mean"].to_numpy(dtype=float), color=color, lw=2.0, label=f"{prior_profile} ({prior_mean:+.2f})")
+        ax.fill_between(
+            x,
+            fit_df["q025"].to_numpy(dtype=float),
+            fit_df["q975"].to_numpy(dtype=float),
+            color=color,
+            alpha=0.16,
+        )
+    ax.axhline(0.0, color="black", lw=1.0, ls="--")
+    ax.set_xticks(x)
+    ax.set_xticklabels(trajectory_results_df["study_day"].astype(int).tolist())
+    ax.set_xlabel("Study Day")
+    ax.set_ylabel("Difference in Severity")
+    ax.set_title("Sensitivity of Treatment Effects to Prior Mean")
+    ax.grid(axis="y", linestyle="--", linewidth=0.5, alpha=0.35)
+    ax.legend(frameon=True)
+    _finalize_figure(fig, "fig_results_validation_prior_trajectory")
+```
+
+#### Leave-One-Participant-Out
+
+```{python}
+#| fig-cap: "Leave-one-participant-out influence analysis for the average post-challenge treatment effect. Each point shows the LOPO posterior mean with a 95% credible interval for one excluded participant, with the full-fit mean and 95% credible interval shown for reference."
+if lopo_df.empty:
+    _fail_missing("python -m shigactive validate-timeseries")
+else:
+    reference_te = np.asarray(primary_idata.posterior["treatment_effects_full"].values, dtype=float)
+    reference_te = reference_te.reshape(-1, reference_te.shape[-1])
+    reference_draws = reference_te[:, 2:].mean(axis=1) if reference_te.shape[1] > 2 else reference_te.mean(axis=1)
+    reference_mean = float(np.mean(reference_draws))
+    reference_q025 = float(np.quantile(reference_draws, 0.025))
+    reference_q975 = float(np.quantile(reference_draws, 0.975))
+    lopo_plot_df = lopo_effect_df.sort_values("excluded_pid").reset_index(drop=True)
+    fig_height = max(8.5, 0.38 * lopo_plot_df.shape[0] + 1.8)
+    fig, ax = plt.subplots(figsize=(10.5, fig_height), constrained_layout=True)
+    panel_y = np.arange(lopo_plot_df.shape[0])
+    panel_x = lopo_plot_df["mean"].to_numpy(dtype=float)
+    panel_low = lopo_plot_df["q025"].to_numpy(dtype=float)
+    panel_high = lopo_plot_df["q975"].to_numpy(dtype=float)
+    ax.errorbar(
+        panel_x,
+        panel_y,
+        xerr=np.vstack([panel_x - panel_low, panel_high - panel_x]),
+        fmt="o",
+        color="#d62728",
+        ecolor="#d62728",
+        capsize=3,
+    )
+    ax.axvspan(reference_q025, reference_q975, color="#1f77b4", alpha=0.12)
+    ax.axvline(reference_mean, color="#1f77b4", lw=1.8, ls="--")
+    ax.set_yticks(panel_y)
+    ax.set_yticklabels(lopo_plot_df["excluded_pid"].astype(str).tolist())
+    ax.set_ylabel("Excluded Participant ID")
+    ax.set_xlabel("Average Treatment Effect")
+    ax.set_title("LOPO Influence")
+    ax.grid(axis="x", linestyle="--", linewidth=0.5, alpha=0.35)
+    ax.text(
+        0.01,
+        0.99,
+        "Dashed line: full-fit mean\nShaded band: full-fit 95% CrI",
+        transform=ax.transAxes,
+        ha="left",
+        va="top",
+        bbox={"facecolor": "white", "alpha": 0.85, "edgecolor": "none"},
+    )
+    _finalize_figure(fig, "fig_results_validation_lopo")
+```
+
+#### Duration K Sensitivity
+
+```{python}
+#| tbl-cap: "K-sensitivity summaries for the endpoint-duration module. Random draw subsamples of size K were used to refit the modular duration analyses. Placebo mean duration, treatment mean duration, and duration contrasts are shown to assess stabilization as K increases."
+if endpoint_k_sensitivity_df.empty:
+    _fail_missing("python -m shigactive validate-endpoint-cut")
+else:
+    display(endpoint_k_sensitivity_df.style.hide(axis="index"))
+```

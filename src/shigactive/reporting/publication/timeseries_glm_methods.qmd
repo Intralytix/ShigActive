@@ -1,0 +1,64 @@
+---
+title: "Statistical Methods"
+format:
+  html:
+    toc: true
+    number-sections: false
+    embed-resources: true
+  docx:
+    toc: true
+    number-sections: false
+execute:
+  echo: false
+  warning: false
+  message: false
+bibliography: references.bib
+link-citations: true
+reference-section-title: "References"
+# Citation style is intentionally left swappable at render time.
+# Example override: quarto render shigactive/reporting/publication/timeseries_glm_methods.qmd --metadata csl:path/to/journal.csl
+---
+
+```{python}
+from pathlib import Path
+import os
+
+
+def _find_repo_root(start: Path) -> Path:
+    """Marker-based repo root discovery for Quarto bootstrap.
+
+    Looks for recognizable publishable-artifact markers (pyproject.toml + src,
+    or dataset + configs) walking upward from the starting path. This
+    deliberately does not search for any directory whose name contains the
+    string "shigactive".
+    """
+    markers = [
+        ("pyproject.toml", "src"),
+        ("dataset", "configs"),
+    ]
+    for candidate in [start.resolve(), *start.resolve().parents]:
+        for m1, m2 in markers:
+            if (candidate / m1).exists() and (candidate / m2).exists():
+                return candidate
+    raise RuntimeError("Could not locate repository root for publication draft.")
+
+
+include_code_appendix = os.environ.get("INCLUDE_CODE_APPENDIX", "0").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+repo_root = _find_repo_root(Path.cwd())
+```
+
+{{< include _methods.qmd >}}
+
+{{< include _appendix_duration.qmd >}}
+
+```{python}
+#| output: asis
+if include_code_appendix:
+    appendix_code_path = repo_root / "src" / "shigactive" / "reporting" / "publication" / "_appendix_code.qmd"
+    print(appendix_code_path.read_text(encoding="utf-8"))
+```

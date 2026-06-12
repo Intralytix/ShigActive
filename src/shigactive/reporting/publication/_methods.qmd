@@ -1,0 +1,542 @@
+## Methods
+
+### Introduction
+
+Shigellosis manifests through a heterogeneous collection of correlated clinical
+and microbiologic outcomes, including loose-stool frequency, stool weight and
+grade, dysentery, fever, emesis, discomfort, and quantitative measures of
+Shigella shedding. Shigella CHIM endpoint-standardization work has emphasized
+operational clinical endpoint definitions, including dichotomous shigellosis
+endpoints and severity-score approaches
+[@maclennan2019chim_endpoints; @porter2018shigella_endpoints]. While such
+definitions are operationally useful, they necessarily collapse substantial
+variation in disease trajectory, timing, and severity.
+
+In the post-hoc analysis, following a modern Bayesian workflow [@gelman2013bda;
+@gabry2019workflow], we instead considered a subset of the observed response variables as conditionally dependent manifestations of a shared latent shigellosis severity process evolving over time (see @fig-schem-pgm). The resulting
+model is a Bayesian latent-process model for multivariate longitudinal clinical
+data in which mixed outcome types are linked through a common time-varying
+disease state. This approach is most directly related to latent-process mixed
+models for multivariate longitudinal outcomes [@proust2013latent], and more
+broadly to Bayesian joint models that connect latent longitudinal states to
+event-time outcomes [@luo2014bayesian] and multivariate Bayesian clinical-trial
+models for correlated health outcomes [@wu2024bayesian]. More generally, the
+model belongs to the family of generalized latent-variable models in which
+observed variables are treated as noisy measurements or manifestations of
+latent constructs [@muthen2001beyond; @skrondal2004generalized]. Latent-
+variable and item-response approaches have also been used to summarize
+longitudinal clinical severity in randomized trials and disease-progression
+studies [@douglas1999qol_irt; @glas2009irt_trials; @he2016parkinsons_joint].
+
+```{python}
+#| echo: false
+#| fig-cap: "Schematic probabilistic graphical model. Treatment effects and host factors (both baseline and time-varying) cause Shigellosis Severity, which in turn causes heterogeneous response variables."
+#| label: fig-schem-pgm
+#| fig-width: 12
+#| fig-height: 5.8
+#| dpi: 180
+#| out-width: 100%
+from graphviz import Digraph
+import os
+from pathlib import Path
+from PIL import Image
+from IPython.display import Markdown, display
+
+PGM_OUTPUT_DIR = Path(os.environ.get("SHIGACTIVE_PUBLICATION_PGM_DIR", "_generated_pgms"))
+PGM_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def display_graphviz_svg(graph: Digraph, stem: str, width: str = "100%") -> None:
+    graph.render(filename=stem, directory=str(PGM_OUTPUT_DIR), cleanup=True, format="svg")
+    graph.render(filename=stem, directory=str(PGM_OUTPUT_DIR), cleanup=True, format="png")
+    svg_path = PGM_OUTPUT_DIR / f"{stem}.svg"
+    png_path = PGM_OUTPUT_DIR / f"{stem}.png"
+    tiff_path = PGM_OUTPUT_DIR / f"{stem}.tiff"
+    with Image.open(png_path) as image:
+        image.save(tiff_path, format="TIFF", dpi=(300, 300))
+    display(
+        Markdown(
+            "\n".join(
+                [
+                    f"::: {{.content-visible when-format='html'}}\n![]({svg_path.as_posix()}){{width={width}}}\n:::",
+                    f"::: {{.content-visible when-format='docx'}}\n![]({tiff_path.as_posix()}){{width={width}}}\n:::",
+                ]
+            )
+        )
+    )
+
+
+pgm = Digraph("timeseries_glm_methods_pgm", format="svg")
+pgm.attr(
+    rankdir="LR",
+    splines="ortho",
+    compound="true",
+    newrank="true",
+    pad="0.06",
+    nodesep="0.38",
+    ranksep="0.82",
+    fontname="Helvetica",
+    bgcolor="transparent",
+)
+pgm.attr(
+    "node",
+    shape="box",
+    style="rounded,filled",
+    fillcolor="#f8f9fb",
+    color="#58697f",
+    penwidth="1.7",
+    fontname="Helvetica",
+    fontsize="16",
+    margin="0.14,0.08",
+)
+pgm.attr("edge", color="#6e7f96", penwidth="1.6", arrowsize="0.85")
+
+node_labels = {
+    "treatment": "Treatment",
+    "participant_re": "Participant\nRandom Effect",
+    "day_re": "Participant-Day\nRandom Effect",
+    "severity": "Shigellosis\nSeverity",
+    "count": "Loose-Stool\nCount",
+    "grade": "Stool\nGrade",
+    "dys": "Dysentery",
+    "weight": "Stool\nWeight",
+    "shedding": "Shigella\nShedding",
+}
+
+for node_id in ["treatment", "participant_re", "day_re"]:
+    pgm.node(node_id, node_labels[node_id], fillcolor="#f6f7fa")
+
+pgm.node("severity", node_labels["severity"], fillcolor="#e6f1ff", color="#4c78a8")
+
+for node_id in ["count", "grade", "dys", "weight", "shedding"]:
+    pgm.node(node_id, node_labels[node_id], fillcolor="#ffffff")
+
+with pgm.subgraph() as inputs_rank:
+    inputs_rank.attr(rank="same")
+    for node_id in ["treatment", "participant_re", "day_re"]:
+        inputs_rank.node(node_id)
+
+with pgm.subgraph() as severity_rank:
+    severity_rank.attr(rank="same")
+    severity_rank.node("severity")
+
+with pgm.subgraph() as outputs_rank:
+    outputs_rank.attr(rank="same")
+    for node_id in ["count", "grade", "dys", "weight", "shedding"]:
+        outputs_rank.node(node_id)
+
+pgm.edge("treatment", "severity")
+pgm.edge("participant_re", "severity")
+pgm.edge("day_re", "severity")
+
+for node_id in ["count", "grade", "dys", "weight", "shedding"]:
+    pgm.edge("severity", node_id)
+
+display_graphviz_svg(pgm, pgm.name)
+```
+
+
+### Model Specification
+
+#### Severity Time Series
+
+The severity timeseries was specified with a single covariate and two random effects:
+
+$$ s_{it} = \bar{s}_t + \beta_t z_i + \epsilon_i + \delta_{it} $$ {#eq-severity}
+
+where $s_{it}$ denotes latent shigellosis severity for participant $i$ on
+day $t$, $\bar{s}_t$ denotes the population-average latent severity on day $t$,
+$z_i \in \{-0.5, 0.5\}$ denotes the centered treatment indicator covariate,
+$\epsilon_i$ denotes a participant-level random effect, and $\delta_{it}$ denotes
+a day-level random effect for a given participant.
+
+To identify intercepts, the severity was anchored to zero on all prechallenge
+days,
+
+$$ s_{it} = 0, \qquad t \lt t_{challenge} $$ {#eq-sev-anchor}
+
+which fixes the location of the latent scale and makes all observation-model
+intercepts interpretable relative to a prechallenge state.
+Scale identification was obtained by fixing the loading from latent severity to
+the loose-stool count model to 1 in @eq-loose-stool-count, so a unit change in
+severity corresponds to a unit increase in log expected loose stool count.
+Together, the prechallenge anchor and fixed loading identify the location and
+scale of the latent severity process following standard latent-variable
+identification logic [@muthen2001beyond; @skrondal2004generalized;
+@merkle2018bayesian].
+
+For postchallenge days, the population-average latent trajectory followed a
+Gaussian random walk,
+
+$$ \bar{s}_t \sim \mathcal{N}(\bar{s}_{t-1}, \sigma_{rw}), \qquad t \ge t_{challenge} $$ {#eq-random-walk}
+
+with $\bar{s}_t = 0$ on prechallenge days.
+
+Random-walk state evolution is a standard way to represent a latent time series
+when smooth but otherwise flexible changes over time are desired
+[@durbin2012state, pp. 9-16; @west1997dlm, pp. 32-40].
+
+The scale of random walk innovations was given the following prior:
+
+$$ \sigma_{rw} \sim \mathcal{N}^{+}(1, 1) $$ {#eq-rw-scale-prior}
+
+From prior-predictive simulations, this prior is only weakly informative
+while avoiding clinically impossible severity trajectories.
+
+
+
+Random effects were specified with sum-to-zero constraints:
+
+$$ \sum_{i \in C} \epsilon_i  = \sum_{i \in T} \epsilon_i  = 0 $$  {#eq-participant-random-effect-cnst}
+$$ \sum_{i \in C} \delta_{it}  = \sum_{i \in T} \delta_{it}  = 0  $$ {#eq-day-participant-random-effect-cnst}
+
+where $T$ and $C$ denote the treatment and control groups respectively.
+
+These constraints ensure that the mean severity trajectory in both the treatment
+and control groups are identifiable while allowing the severity trajectory of
+each participant to vary substantially. Partial pooling [@gelman2013bda, pp.
+101-133;
+@mcelreath2020rethinking, pp. 399-434] was used to regularize the scale of these random effects:
+
+$$
+  \epsilon_i \sim \mathcal{N}(0, \sigma_{\epsilon}),
+  \qquad \delta_{it} \sim \mathcal{N}(0, \sigma_{\delta})
+$$ {#eq-random-effect-prior}
+
+$$
+\sigma_{\epsilon} \sim \mathcal{N}^{+}(0, 1),
+\qquad \sigma_{\delta} \sim \mathcal{N}^{+}(0, 1)
+$$ {#eq-random-effect-hyperprior}
+
+
+In the baseline analysis, treatment effects, $\beta_t$, were given the following prior:
+
+$$ \beta_t \sim \mathcal{N}(0, 2), \qquad t \ge t_{challenge} $$ {#eq-treatment-prior}
+
+which is weakly informative on the latent scale.
+
+### Observation Models
+
+Each response variable was linked to the latent severity process and given appropriate measurement models.
+Link functions and observation models are standard generalized-linear and Bayesian regression-model components
+[@mccullagh1989glm; @gelman2013bda].
+
+#### Loose-Stool Count
+
+
+$$ Y_{it} \sim \mathrm{Poisson}(\exp (\alpha_c + \lambda_{c} s_{it})) $$ {#eq-loose-stool-count}
+
+where $Y_{it}$ denotes the observed number of loose stools for participant $i$ on day
+$t$. The loading $\lambda_{c}$ was fixed to 1, as noted above, to identify the latent scale.
+
+The intercept prior was centered at $-5$, which encodes a very low expected
+loose-stool count for healthy individuals, with a weakly informative scale:
+
+$$ \alpha_c \sim \mathcal{N}(-5, 5) $$ {#eq-loose-stool-count-intercept-prior}
+
+#### Stool Grade
+
+Let $G_m$ denote the stool grade for stool $m$, with event $m$ linked to
+the participant-day severity value $s_{i,t(m)}$. An ordered-logistic model was specified for $G_m$:
+
+$$ \Pr(G_m \le k) = \operatorname{logit}^{-1}(\kappa_k - \lambda_g s_{i,t(m)}) $$ {#eq-ordered-logistic}
+
+where $k \in \{1, 2\}$ are the cutpoints for the three grades of stool possible for a loose stool.
+
+This respects the ordered but non-metric character of the stool-grade outcome
+[@mccullagh1980ordinal]. The loading prior was weakly informative on the
+latent scale:
+
+$$ \lambda_g \sim \mathcal{N}^{+}(0, 3) $$ {#eq-grade-loading-prior}
+
+The ordered cutpoints were assigned
+
+$$ \kappa_k \sim \mathcal{N}(0, 3) \quad \text{subject to } \kappa_1 <
+\kappa_2 $$ {#eq-grade-cutpoints-prior}
+
+as a prior, which is also weakly informative.
+
+#### Dysentery
+
+Dysentery was given a Bernoulli observation model and a logit link function, with $D_m$ denoting a binary
+dysentery indicator for loose-stool $m$:
+
+$$ D_m \sim \mathrm{Bernoulli}(\operatorname{logit}^{-1}(\alpha_d + \lambda_d s_{i,t(m)})) $$ {#eq-dysentery}
+
+Priors were specified using prior-predictive simulations as follows:
+
+$$ \alpha_d \sim \mathcal{N}(-5, 3) $$ {#eq-dysentery-intercept-prior}
+$$ \lambda_d \sim \mathcal{N}(0, 3) $$ {#eq-dysentery-loading-prior}
+
+These priors are weakly informative, with the mean of the intercept prior chosen to
+encode a low prevalence of dysenteric stools among healthy individuals, even when they
+experience loose stools.
+
+
+#### Stool Weight
+
+$W_m$, the weight of stool $m$, was given a Gamma observation model:
+
+$$ W_m \sim \mathrm{Gamma}(r_w, r_w / \mu_m) $$ {#eq-stool-weight}
+
+$$ \log \mu_m = \alpha_w + \lambda_w s_{i,t(m)} $$ {#eq-stool-weight-link}
+
+This accommodates positive, right-skewed stool weights while retaining a
+log-linear relation between latent severity and expected stool weight.
+
+The intercept and loading were assigned a weakly informative prior on the log-scale:
+
+$$ \alpha_w \sim \mathcal{N}(0, 5) $$ {#eq-stool-weight-intercept-prior}
+
+
+$$ \lambda_w \sim \mathcal{N}(0, 3) $$ {#eq-stool-weight-loadings-prior}
+
+The shape parameter was assigned a prior of
+
+$$ r_w \sim \mathrm{Exponential}(0.5) $$ {#eq-stool}
+
+chosen to be weakly informative.
+
+#### Shigella Shedding
+
+Observations tied to the Shigella burden in stool samples had a relatively complex
+structure, with colony-forming-unit count responses on two different selective agars (denoted
+by MAC for MacConkey Agar and SS for Salmonella Shigella Agar) under serial dilution
+and binary presence/absence data using two different experimental protocols ("direct" vs "enrichment").
+Because MAC and SS agar may differ in recovery efficiency, and because not all samples yielded reliable counts on both media, a conversion parameter was included to capture systematic
+agar-specific differences [@pollock1974enteric_media; @rahaman1975macconkey_ss;
+@uyttendaele2001shigella_media].
+The plate-count model was based on multiple statistical treatments of
+viable-count and serial-dilution data, in which colony counts are modeled as
+discrete responses linked to sample concentration through plated volume
+and dilution structure [@martini2024cfu; @duan2023particle_count;
+@chase1975serial_dilutions].
+
+$\ell_s$, denoting natural logarithm of Shigella concentration in sample $s$ as recovered on SS-agar,
+was assumed to be a latent random variable whose mean was linked linearly to severity:
+
+$$
+\ell_s \sim \mathcal{N}(\alpha_{shed} + \lambda_{shed}s_{i,t(s)}, \sigma_{shed})
+$$ {#eq-shig-shedding}
+
+With priors:
+
+$$ \alpha_{shed} \sim \mathcal{N}(1.38, 3) $$ {#eq-shig-shedding-intercept-prior}
+
+$$ \lambda_{shed} \sim \mathcal{N}(0, 3) $$ {#eq-shig-shedding-loading-prior}
+
+$$ \sigma_{shed} \sim \mathrm{Exponential}(0.5) $$ {#eq-shig-shedding-dispersion-prior}
+
+The intercept prior was chosen from the nominal limit-of-detection for the Shigella
+quantification assay and the assumption that healthy individuals have a low chance
+of detectable Shigella in their stool.
+
+Let $Y_p^{(SS)}$ and $Y_p^{(MAC)}$ denote SS and MAC plate counts for plate $p$,
+with plate-specific dilution factor $d_p$. The plate-count models were
+
+$$
+Y_p^{(SS)} \sim \mathrm{Poisson}\left(\exp\left[\ell_{s(p)} + \log d_p\right]\right)
+$$ {#eq-SS-count}
+
+$$
+Y_p^{(MAC)} \sim \mathrm{Poisson}\left(\exp\left[\ell_{s(p)} - \delta + \log d_p\right]\right)
+$$ {#eq-MAC-count}
+
+ The conversion factor was assigned the
+following prior
+
+$$ \delta \sim \mathcal{N}(0, 1^2) $$ {#eq-mac-shift-prior}
+
+which shrinks the SS-to-MAC difference unless the data favor a
+systematic difference in recovery.
+
+To handle the binary data, we used a Bernoulli observation model with a logit link function,
+with the latent Shigella burden as the predictor. This formulation follows
+microbial-enumeration work that recommends modeling raw laboratory outputs,
+including presence/absence results and plate colony counts, rather than relying
+only on derived or censored concentration summaries [@commeau2012lognormal].
+This naturally infers both the selectivity of the assays from samples where
+quantitative plating was carried out and the latent Shigella concentration in
+samples which were not plated for counts.
+
+Let $Z_s^{(dir)}$ and $Z_s^{(enr)}$ denote direct-growth and enrichment-growth indicators, then the
+model was as follows:
+
+$$
+Z_s^{(dir)} \sim \mathrm{Bernoulli}(\operatorname{logit}^{-1} (\alpha_{dir} + \beta_{dir}\ell_s))
+$$ {#eq-dir-binary}
+
+$$
+Z_s^{(enr)} \sim \mathrm{Bernoulli}(\operatorname{logit}^{-1}(\alpha_{enr} + \beta_{enr}\ell_s))
+$$ {#eq-enr-binary}
+
+Weakly informative priors were chosen, with the intercept mean computed from the
+assumption that detection of Shigella in samples with counts below the detection
+limit of the assay is unlikely:
+
+$$
+\alpha_{dir} \sim \mathcal{N}(-5.29, 2), \qquad \alpha_{enr} \sim \mathcal{N}(-5.29, 2)
+$$ {#eq-binary-intercept-priors}
+
+$$
+\beta_{dir} \sim \mathcal{N}^{+}(0, 1), \qquad \beta_{enr} \sim \mathcal{N}^{+}(0, 1)
+$$ {#eq-binary-loading-priors}
+
+### Posterior Inference
+
+Posterior inference for the primary time series model was carried out in Stan
+[@carpenter2017stan] using Hamiltonian Monte Carlo
+[@betancourt2017hmc], producing posterior summaries for the
+latent severity trajectories, treatment effects, observation-model parameters,
+and derived clinical contrasts as posterior means and 95% credible intervals,
+with medians added where useful for skewed summaries
+[@gabry2019workflow; @gelman2013bda].
+
+#### Convergence Diagnostics
+
+Convergence and Monte Carlo precision were assessed using rank-normalized split
+$\hat{R}$ and effective sample size for posterior means, quantiles, and related
+summaries [@vehtari2021rhat].
+
+We also monitored diagnostics specific to Hamiltonian Monte Carlo. Divergent
+transitions were used as indicators of problematic posterior geometry that
+could compromise posterior exploration, treedepth checks were used to identify
+trajectories that repeatedly encountered computational limits, and the
+energy-based E-BFMI diagnostic was used to assess whether the momentum
+resampling scheme mixed effectively across energy levels
+[@betancourt2017hmc; @carpenter2017stan]. Taken together, these diagnostics
+were used to evaluate the numerical reliability of the posterior summaries.
+
+#### Posterior Predictive Checking
+
+Model checking followed the Bayesian workflow framework. Posterior predictive checks compare the observed data
+with replicated data generated from the fitted posterior predictive
+distribution, thereby evaluating whether the model reproduces features of the
+data that are substantively important for the scientific use of the model
+[@gelman2000discreteppc; @eabm_2025, ch. 5; @gabry2019workflow]. In this setting, the goal was not only
+to verify global adequacy of the joint model, but also to assess whether each
+outcome layer reproduced the aspects of the data relevant to its intended
+clinical interpretation.
+
+Checks were therefore tailored to the measurement scale of each response family.
+For loose-stool counts, we examined graphical comparisons sensitive to the
+discrete count distribution and arm-specific burden. For dysentery and other
+binary shedding outcomes, we compared observed and replicated event patterns on
+the Bernoulli scale. For ordinal stool grades, we assessed whether the fitted
+ordered-logistic layer reproduced the observed category structure. For stool
+weights and quantitative shedding outcomes, we used graphical comparisons on the
+natural continuous scale to assess location, spread, skewness, and tail
+behavior. This outcome-specific strategy follows the view that posterior
+predictive checks are most informative when they interrogate discrepancies that
+would matter scientifically if the model failed to reproduce them.
+
+#### Prior Sensitivity and LOPO Validation
+
+We also conducted prespecified sensitivity analyses to assess robustness of the
+estimated treatment-effect trajectory. Prior sensitivity was evaluated by
+refitting the primary time-series model under alternative treatment-effect prior
+profiles that shifted the treatment-effect prior mean from the baseline value
+of 0 to an optimistic value of -1 and a pessimistic value of 1, while leaving
+the remainder of the model unchanged. Stability was summarized by comparing the
+posterior mean day-specific ITT treatment-effect trajectory from each refit
+with the corresponding trajectory from the baseline fit.
+
+To assess dependence on individual participants and to screen for potentially
+influential observations, we also performed leave-one-participant-out (LOPO)
+refits. For each participant, the model was refit omitting that participant,
+and the resulting posterior mean treatment-effect trajectory was compared with
+the full-fit trajectory.
+
+### Posterior Predictive Clinical Summaries
+
+To aid interpretation of estimated treatment effects, we also computed posterior
+predictive summaries from the fitted observation models to express the implications
+of the fitted latent trajectory in terms of loose-stool burden, dysenteric stools,
+stool weight, and shedding burden.
+
+For each posterior draw, observable outcomes were simulated from the fitted
+observation layers and then summarized within randomized arm to obtain
+arm-specific posterior predictive distributions and treatment contrasts on the
+natural outcome scales. Where appropriate,
+the probability of direction was reported for these contrasts as a measure of
+the existence of a beneficial treatment effect [@makowski2019indices].
+
+### Duration of Shigellosis Illness
+
+To demonstrate that the timeseries model outlined above could be used to predict clinical Shigellosis,
+we assembled detailed timelines for each participant and computed whether the participant
+qualified for Shigellosis (under five different definitions) based on data
+collected in the previous 24 hours (or, where appropriate, 48 hours). These
+qualification timelines were then treated as observed data in a downstream analysis.
+The clinical definitions used to determine qualification are listed in the appendix.
+Some definitions required slight modification or clarification to be used in a rolling window.
+
+Our primary model is not fully generative for all types of data considered by the
+clinical definitions. For that reason, the duration analysis was formulated as a modular Bayesian
+analysis [@liu2009modularization; @plummer2015cuts], which allows information to
+flow from the primary module into the duration modules (one for each
+definition) but not vice versa.
+
+Within the duration module, each participant-day was treated as a time interval
+on which transition hazards are constant, giving a standard piecewise
+exponential construction [@friedman1982piecewise]. Let $Q_{it}$ indicate
+whether participant $i$ is in the shigellosis-qualified state during interval
+$t$, let $s_{it}$ denote the latent severity imported from the primary model,
+and let $z_i$ denote the centered treatment indicator carried forward from the
+primary model.
+
+We used separate hazards for transitions into and out of the qualified state,
+
+$$ h^{(on)}_{it} = \exp\left(\alpha_{on} + \delta_{on}z_i +
+\beta_{on}s_{it}\right) $$ {#eq-duration-on-hazard}
+
+$$ h^{(off)}_{it} = \exp\left(\alpha_{off} + \delta_{off}z_i +
+\beta_{off}s_{it}\right) $$ {#eq-duration-off-hazard}
+
+Because the hazards are constant within each interval, the duration likelihood
+admits the standard Poisson representation for piecewise exponential hazards
+with log-exposure offsets [@friedman1982piecewise]. Let
+$N^{(on)}_{it}$ and $N^{(off)}_{it}$ denote onset and offset counts, and let
+$E^{(on)}_{it}$ and $E^{(off)}_{it}$ denote unqualified and qualified exposure
+times in hours. Then
+
+$$ N^{(on)}_{it} \sim \mathrm{Poisson}\left(E^{(on)}_{it} h^{(on)}_{it}\right) $$ {#eq-duration-on-count}
+
+$$ N^{(off)}_{it} \sim \mathrm{Poisson}\left(E^{(off)}_{it}
+h^{(off)}_{it}\right) $$ {#eq-duration-off-count}
+
+The onset intercept was assigned
+
+$$ \alpha_{on} \sim \mathcal{N}(-4, 2) $$ {#eq-duration-on-intercept-prior}
+
+which encodes a low baseline transition-into-shigellosis rate on the 6-hour time
+scale near the latent anchor. The onset treatment shift and severity slope were
+assigned
+
+$$ \delta_{on} \sim \mathcal{N}(0, 0.5) $$ {#eq-duration-on-treatment-prior}
+
+$$ \beta_{on} \sim \mathcal{N}(0, 1.5) $$ {#eq-duration-on-severity-prior}
+
+The offset process was assigned analogous priors,
+
+$$ \alpha_{off} \sim \mathcal{N}(-3, 2) $$ {#eq-duration-off-intercept-prior}
+
+$$ \delta_{off} \sim \mathcal{N}(0, 0.5) $$ {#eq-duration-off-treatment-prior}
+
+$$ \beta_{off} \sim \mathcal{N}(0, 1.5) $$ {#eq-duration-off-severity-prior}
+
+Computation proceeded sequentially, with the duration module fit conditional on
+draws from the primary latent-process posterior, analogous to staged Bayesian
+workflows used in sequential PK/PD modeling [@lunn2009sequentialpkpd]. To
+approximate the cut posterior in practice, we selected a finite random
+subsample of posterior draws from the primary model and ran one auxiliary
+duration-model fit for each selected draw. Posterior summaries for the duration
+analysis were then obtained by pooling draws across these auxiliary fits. The
+size of the subsample was chosen by repeating the analysis with larger and
+larger subsamples until duration estimates stabilized.
+
+Expected shigellosis duration was then computed analytically by propagating the
+two-state piecewise-constant Markov process across the interval grid. The
+closed-form interval recursion is given in the Appendix. Those expressions were
+used to obtain posterior contrasts in mean duration between treatment arms
+without introducing an additional simulation layer inside each interval.

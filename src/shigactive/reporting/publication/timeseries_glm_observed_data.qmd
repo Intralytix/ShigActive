@@ -1,0 +1,423 @@
+---
+title: "Introduction and Observed Data Overview"
+format:
+  html:
+    toc: true
+    number-sections: false
+    embed-resources: true
+---
+
+```{python}
+from pathlib import Path
+import sys
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+
+def _find_repo_root(start: Path) -> Path:
+    """Marker-based repo root discovery for Quarto bootstrap.
+
+    Looks for recognizable publishable-artifact markers (pyproject.toml + src,
+    or dataset + configs) walking upward from the starting path. This
+    deliberately does not search for any directory whose name contains the
+    string "shigactive".
+    """
+    markers = [
+        ("pyproject.toml", "src"),
+        ("dataset", "configs"),
+    ]
+    for candidate in [start.resolve(), *start.resolve().parents]:
+        for m1, m2 in markers:
+            if (candidate / m1).exists() and (candidate / m2).exists():
+                return candidate
+    raise RuntimeError("Could not locate repository root for publication draft.")
+
+
+repo_root = _find_repo_root(Path.cwd())
+if str(repo_root) not in sys.path:
+    sys.path.insert(0, str(repo_root))
+
+from shigactive.reporting.plots import (
+    plot_cfu_timeline,
+    plot_endpoint_day_fractions,
+    plot_pfu_timeline,
+    plot_stool_over_time,
+    plot_temperature_over_time,
+    stool_summary_table,
+)
+from shigactive.reporting.reporting_io import load_dataset_table
+from shigactive.reporting.reporting_style import apply_plot_style
+from shigactive.config import DATASET_DIR
+from shigactive.munging.study_time import study_day_and_fractional_time
+
+
+def _participant_overview_table(participants: pd.DataFrame) -> pd.DataFrame:
+    frame = participants.copy()
+    frame["age"] = pd.to_numeric(frame["age"], errors="coerce")
+    summary = (
+        frame.groupby("treatment", as_index=False)
+        .agg(
+            participants=("pid", "nunique"),
+            mean_age=("age", "mean"),
+            female_participants=("sex", lambda s: int((s == "Female").sum())),
+            male_participants=("sex", lambda s: int((s == "Male").sum())),
+        )
+        .assign(
+            arm=lambda df: df["treatment"].map({0: "Placebo", 1: "Treatment"}),
+            mean_age=lambda df: df["mean_age"].round(1),
+        )
+        .loc[
+            :,
+            [
+                "arm",
+                "participants",
+                "mean_age",
+                "female_participants",
+                "male_participants",
+            ],
+        ]
+        .sort_values("arm")
+        .reset_index(drop=True)
+    )
+    return summary
+
+
+def _observed_variable_table() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "domain": "Clinical stool",
+                "observed_variables": "Loose-stool counts by grade, total stool weight, dysentery indicators",
+            },
+            {
+                "domain": "Endpoint histories",
+                "observed_variables": "Hourly indicators for Appendix E, MacLennan, and historical shigellosis definitions",
+            },
+            {
+                "domain": "Bacterial shedding",
+                "observed_variables": "Participant-day and arm-day CFU/g summaries",
+            },
+            {
+                "domain": "Phage burden",
+                "observed_variables": "Participant-day and arm-day PFU/g summaries",
+            },
+            {
+                "domain": "Vital signs",
+                "observed_variables": "Daily mean temperature measurements",
+            },
+        ]
+    )
+
+
+def _challenge_calendar_table(study_calendar: pd.DataFrame) -> pd.DataFrame:
+    challenge_days = study_calendar[study_calendar["study_day"] == 0].copy()
+    challenge_days["calendar_date"] = pd.to_datetime(
+        challenge_days["calendar_date"],
+        errors="coerce",
+    ).dt.date
+    return challenge_days[["cohort", "calendar_date"]].rename(
+        columns={"calendar_date": "challenge_date"}
+    )
+
+
+def _abx_timing_table(
+    abx: pd.DataFrame,
+    participant_cohort: pd.DataFrame,
+    participants: pd.DataFrame,
+    challenge_calendar: pd.DataFrame,
+) -> pd.DataFrame:
+    challenge_dt_by_cohort = {
+        str(row["cohort"]): pd.Timestamp(row["challenge_date"])
+        for _, row in challenge_calendar.iterrows()
+    }
+    frame = (
+        abx.merge(participant_cohort[["pid", "cohort"]], on="pid", how="left")
+        .merge(participants[["pid", "treatment"]], on="pid", how="left")
+        .copy()
+    )
+    frame["abx_start_dt"] = pd.to_datetime(frame["abx_start_dt"], errors="coerce")
+
+    study_days: list[float] = []
+    for _, row in frame.iterrows():
+        challenge_dt = challenge_dt_by_cohort.get(str(row["cohort"]))
+        abx_start_dt = row["abx_start_dt"]
+        if challenge_dt is None or pd.isna(abx_start_dt):
+            study_days.append(np.nan)
+            continue
+        _, frac_day = study_day_and_fractional_time(
+            abx_start_dt.to_pydatetime(),
+            challenge_dt.to_pydatetime(),
+        )
+        study_days.append(frac_day)
+
+    frame["abx_start_study_day"] = study_days
+    summary = (
+        frame.groupby("treatment", as_index=False)
+        .agg(
+            participants=("pid", "nunique"),
+            early_abx_participants=("early_abx", "sum"),
+            median_start_day=("abx_start_study_day", "median"),
+            min_start_day=("abx_start_study_day", "min"),
+            max_start_day=("abx_start_study_day", "max"),
+        )
+        .assign(
+            arm=lambda df: df["treatment"].map({0: "Placebo", 1: "Treatment"}),
+            early_abx_participants=lambda df: df["early_abx_participants"].astype(int),
+            median_start_day=lambda df: df["median_start_day"].round(2),
+            min_start_day=lambda df: df["min_start_day"].round(2),
+            max_start_day=lambda df: df["max_start_day"].round(2),
+        )
+        .loc[
+            :,
+            [
+                "arm",
+                "participants",
+                "early_abx_participants",
+                "median_start_day",
+                "min_start_day",
+                "max_start_day",
+            ],
+        ]
+        .sort_values("arm")
+        .reset_index(drop=True)
+    )
+    return summary
+
+
+def _derive_endpoint_day_fractions(
+    endpoint_timeseries: pd.DataFrame,
+    participants: pd.DataFrame,
+) -> tuple[pd.DataFrame, list[int]]:
+    endpoint_cols = [
+        "appendix_e_moderate_to_severe",
+        "any3_maclennan",
+        "appendix_e_any",
+        "historical_cvd_any_shigellosis",
+        "historical_cvd_severe_shigellosis",
+    ]
+    frame = endpoint_timeseries.merge(
+        participants[["pid", "treatment"]],
+        on="pid",
+        how="left",
+    )
+    frame = frame[frame["study_day"] != 0].copy()
+    grouped = (
+        frame.groupby(["treatment", "study_day"], as_index=False)[endpoint_cols]
+        .mean()
+        .rename(columns={"treatment": "arm"})
+    )
+    rename_map = {col: f"{col}_frac_day" for col in endpoint_cols}
+    grouped = grouped.rename(columns=rename_map)
+    day_ticks = sorted(int(day) for day in grouped["study_day"].unique().tolist())
+    return grouped, day_ticks
+
+
+def _loose_weight_summary(stool_events: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
+    loose = stool_events.copy()
+    loose["grade"] = pd.to_numeric(loose["grade"], errors="coerce")
+    loose["weight"] = pd.to_numeric(loose["weight"], errors="coerce")
+    loose = loose[loose["grade"].isin([3, 4, 5])].copy()
+    loose = loose[loose["weight"] > 0].copy()
+    weights = loose["weight"].to_numpy(dtype=float)
+    summary = pd.DataFrame(
+        [
+            {
+                "loose_stools": int(weights.size),
+                "mean_weight_g": round(float(np.mean(weights)), 1),
+                "median_weight_g": round(float(np.median(weights)), 1),
+                "iqr_weight_g": round(
+                    float(np.quantile(weights, 0.75) - np.quantile(weights, 0.25)),
+                    1,
+                ),
+                "max_weight_g": round(float(np.max(weights)), 1),
+            }
+        ]
+    )
+    return summary, weights
+
+
+dataset_dir = DATASET_DIR
+
+participants = load_dataset_table("participants", outputs_dir=dataset_dir)
+abx = load_dataset_table("abx", outputs_dir=dataset_dir)
+study_calendar = load_dataset_table("study_calendar", outputs_dir=dataset_dir)
+participant_cohort = load_dataset_table("participant_cohort", outputs_dir=dataset_dir)
+stool_daily_adjud = load_dataset_table("stool_daily_adjud", outputs_dir=dataset_dir)
+stool_events_adjud = load_dataset_table("stool_events_adjud", outputs_dir=dataset_dir)
+cfu_participant_day = load_dataset_table("cfu_participant_day_posterior", outputs_dir=dataset_dir)
+cfu_group_day = load_dataset_table("cfu_group_day_posterior", outputs_dir=dataset_dir)
+pfu_participant_day = load_dataset_table("pfu_participant_day_posterior", outputs_dir=dataset_dir)
+pfu_group_day = load_dataset_table("pfu_group_day_posterior", outputs_dir=dataset_dir)
+vitals_temperature = load_dataset_table("vitals_temperature", outputs_dir=dataset_dir)
+endpoint_timeseries_adjud = load_dataset_table(
+    "endpoint_timeseries_60min_adjud",
+    outputs_dir=dataset_dir,
+)
+
+participant_overview = _participant_overview_table(participants)
+observed_variable_overview = _observed_variable_table()
+challenge_calendar = _challenge_calendar_table(study_calendar)
+abx_timing = _abx_timing_table(abx, participant_cohort, participants, challenge_calendar)
+endpoint_day_fractions, endpoint_day_ticks = _derive_endpoint_day_fractions(
+    endpoint_timeseries_adjud,
+    participants,
+)
+loose_weight_summary, loose_weights = _loose_weight_summary(stool_events_adjud)
+```
+
+## Introduction
+
+This page provides brief study context and a descriptive overview of the main
+observed data included in the ShigActive analysis package. The goal is to orient
+the reader before the separate methods and results pages.
+
+The figures below summarize the cleaned derived datasets included in this
+repository: clinical stool measures, endpoint histories, bacterial
+shedding, phage burden, and temperature over study time.
+
+## Study Context
+
+This repository starts from cleaned parquet artifacts under `dataset/`.
+Displayed study days follow the existing reporting convention: baseline is day
+`-1`, challenge is day `0`, and post-challenge follow-up days are numbered `1`
+forward. The main descriptive panels below use adjudicated stool summaries,
+participant-day microbiology summaries, and hourly endpoint indicators aggregated
+to the study-day level.
+
+```{python}
+participant_overview
+```
+
+### Variables Observed
+
+```{python}
+observed_variable_overview
+```
+
+### Challenge Timing By Cohort
+
+```{python}
+challenge_calendar
+```
+
+### Antibiotic Start Timing
+
+Antibiotic timing is summarized below on the study-day scale. `early_abx_participants`
+counts participants flagged for early antibiotic start in the cleaned dataset.
+
+```{python}
+abx_timing
+```
+
+## Clinical Stool Outcomes
+
+Average loose-stool counts are stacked by grade, total stool volume is summarized
+by day and arm, and the dysenteric fraction shows how often loose stools are
+accompanied by dysentery features in the adjudicated dataset.
+
+```{python}
+plot_stool_over_time(
+    stool_daily_adjud,
+    participants,
+    include_dysentery_fraction=True,
+)
+```
+
+```{python}
+stool_summary_table(stool_daily_adjud, participants)
+```
+
+## Microbiologic Outcomes
+
+### Bacterial Shedding
+
+The CFU panels display participant-day and arm-day summaries of Shigella burden
+on the log10 CFU/g scale.
+
+```{python}
+plot_cfu_timeline(cfu_participant_day, cfu_group_day, participants)
+```
+
+### Phage Burden
+
+The PFU panels provide the corresponding treatment-focused view of phage burden.
+They are shown for treatment participants through study day 8, matching the
+available summaries in this package.
+
+```{python}
+plot_pfu_timeline(
+    pfu_participant_day,
+    pfu_group_day,
+    participants,
+    treatment_values=[1],
+    max_day_raw=8,
+)
+```
+
+## Endpoint Histories
+
+The panel below shows average arm-level fractions of each study day meeting
+several endpoint definitions, derived directly from the adjudicated 60-minute
+endpoint time series contained in the included dataset.
+
+```{python}
+plot_endpoint_day_fractions(
+    endpoint_day_fractions,
+    day_ticks=endpoint_day_ticks,
+)
+```
+
+## Fever And Vital Signs
+
+Temperature trajectories provide additional clinical context for the time course
+of illness in each arm.
+
+```{python}
+plot_temperature_over_time(vitals_temperature, participants)
+```
+
+## Loose Stool Weight Distribution
+
+This panel shows the distribution of positive adjudicated loose-stool weights.
+
+```{python}
+loose_weight_summary
+```
+
+```{python}
+apply_plot_style()
+fig, ax = plt.subplots(figsize=(9.0, 5.0))
+ax.hist(
+    loose_weights,
+    bins=30,
+    color="#4c78a8",
+    alpha=0.4,
+    edgecolor="white",
+)
+ax.axvline(
+    float(np.median(loose_weights)),
+    color="#f58518",
+    linewidth=2,
+    label=f"Median: {np.median(loose_weights):.1f} g",
+)
+ax.axvline(
+    float(np.mean(loose_weights)),
+    color="#54a24b",
+    linewidth=2,
+    linestyle="--",
+    label=f"Mean: {np.mean(loose_weights):.1f} g",
+)
+ax.set_title("Observed loose-stool weights")
+ax.set_xlabel("Loose-stool weight (g)")
+ax.set_ylabel("Number of stools")
+ax.legend(frameon=True)
+fig.tight_layout()
+plt.show()
+```
+
+## What Follows
+
+The methods page describes the analysis workflow used in this repository, and the
+results page presents the corresponding output figures.

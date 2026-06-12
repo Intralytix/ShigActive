@@ -1,0 +1,24 @@
+## Appendix C. Optional Code Listings
+
+This appendix is intended for technical or internal renders. It is included only
+when the render environment variable `INCLUDE_CODE_APPENDIX=1` is set.
+
+### C.1 Primary Time-Series Stan Model
+
+```{python}
+#| output: asis
+stan_path = repo_root / "src" / "shigactive" / "analysis" / "timeseries_glm" / "timeseries_glm.stan"
+print("```stan")
+print(stan_path.read_text(encoding="utf-8"))
+print("```")
+```
+
+### C.2 Endpoint Duration Stan Model
+
+```{python}
+#| output: asis
+stan_path = repo_root / "src" / "shigactive" / "analysis" / "endpoint_cut_model" / "endpoint_cut_model.stan"
+print("```stan")
+print(stan_path.read_text(encoding="utf-8"))
+print("```")
+```

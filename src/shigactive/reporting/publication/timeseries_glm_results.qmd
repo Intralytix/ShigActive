@@ -1,0 +1,17 @@
+---
+title: "Results Figures"
+format:
+  html:
+    toc: true
+    number-sections: false
+    embed-resources: true
+execute:
+  echo: false
+  warning: false
+  message: false
+bibliography: references.bib
+link-citations: true
+reference-section-title: "References"
+---
+
+{{< include _results.qmd >}}

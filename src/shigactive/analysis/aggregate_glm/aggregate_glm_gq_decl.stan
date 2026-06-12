@@ -1,0 +1,17 @@
+vector[compute_gq == 1 ? N_onset : 0] log_lik_onset = rep_vector(0.0, compute_gq == 1 ? N_onset : 0);
+vector[compute_gq == 1 ? N_never_on : 0] log_lik_never_on = rep_vector(0.0, compute_gq == 1 ? N_never_on : 0);
+vector[compute_gq == 1 ? N_offset : 0] log_lik_offset = rep_vector(0.0, compute_gq == 1 ? N_offset : 0);
+vector[compute_gq == 1 ? S : 0] log_lik_cfu_direct = rep_vector(0.0, compute_gq == 1 ? S : 0);
+vector[compute_gq == 1 ? S : 0] log_lik_cfu_enrich = rep_vector(0.0, compute_gq == 1 ? S : 0);
+vector[compute_gq == 1 ? P_ss : 0] log_lik_ss_counts = rep_vector(0.0, compute_gq == 1 ? P_ss : 0);
+vector[compute_gq == 1 ? P_mac : 0] log_lik_mac_counts = rep_vector(0.0, compute_gq == 1 ? P_mac : 0);
+array[compute_gq == 1 ? N : 0] int stool_loose_count_rep = rep_array(0, compute_gq == 1 ? N : 0);
+array[compute_gq == 1 ? M : 0] int grade_rep = rep_array(0, compute_gq == 1 ? M : 0);
+array[compute_gq == 1 ? M : 0] int dysentery_rep = rep_array(0, compute_gq == 1 ? M : 0);
+vector[compute_gq == 1 ? N : 0] weight_mean_rep = rep_vector(0.0, compute_gq == 1 ? N : 0);
+vector[compute_gq == 1 ? N : 0] log_lik_stool_loose_count = rep_vector(0.0, compute_gq == 1 ? N : 0);
+vector[compute_gq == 1 ? M : 0] log_lik_grade = rep_vector(0.0, compute_gq == 1 ? M : 0);
+vector[compute_gq == 1 ? M : 0] log_lik_dysentery = rep_vector(0.0, compute_gq == 1 ? M : 0);
+vector[compute_gq == 1 ? N : 0] log_lik_weight_mean = rep_vector(0.0, compute_gq == 1 ? N : 0);
+vector[compute_gq == 1 ? S : 0] log10_cfu_g = rep_vector(0.0, compute_gq == 1 ? S : 0);
+vector[compute_gq == 1 ? N : 0] log_lik = rep_vector(0.0, compute_gq == 1 ? N : 0);
