@@ -125,3 +125,44 @@ def test_build_release_archives_includes_metadata_and_csv_only_artifacts(tmp_pat
         "stan_results/cfu_estimator/cfu_estimator_diagnose.txt",
         "stan_results/cfu_estimator/cfu_estimator_summary.csv",
     ]
+
+
+def test_build_release_archives_splits_timeseries_lopo_runs(tmp_path):
+    outputs_dir = tmp_path / "outputs"
+    timeseries_dir = outputs_dir / "stan_results" / "timeseries_glm"
+    validation_dir = outputs_dir / "stan_results" / "timeseries_glm_validation"
+
+    _write_fit(timeseries_dir / "timeseries_glm_fit.nc", model="timeseries_glm")
+    (validation_dir / "validation_manifest.json").parent.mkdir(parents=True)
+    (validation_dir / "validation_manifest.json").write_text("{}\n", encoding="utf-8")
+    for pid in [1, 2]:
+        lopo_dir = validation_dir / f"lopo_pid_{pid}"
+        _write_fit(lopo_dir / "timeseries_glm_fit.nc", model="timeseries_glm")
+        (lopo_dir / "timeseries_glm_summary.csv").write_text("summary\n", encoding="utf-8")
+
+    archives = build_release_archives(
+        outputs_dir=outputs_dir,
+        output_dir=tmp_path / "release_dist",
+        allow_empty=True,
+    )
+
+    by_name = {archive.archive_path.name: archive for archive in archives}
+    assert sorted(by_name) == [
+        "timeseries_glm_fits.tar.gz",
+        "timeseries_glm_validation_lopo_pid_1.tar.gz",
+        "timeseries_glm_validation_lopo_pid_2.tar.gz",
+    ]
+
+    with tarfile.open(by_name["timeseries_glm_fits.tar.gz"].archive_path, "r:gz") as tar:
+        assert tar.getnames() == [
+            "stan_results/timeseries_glm/timeseries_glm_fit.nc",
+            "stan_results/timeseries_glm_validation/validation_manifest.json",
+        ]
+
+    with tarfile.open(
+        by_name["timeseries_glm_validation_lopo_pid_1.tar.gz"].archive_path, "r:gz"
+    ) as tar:
+        assert tar.getnames() == [
+            "stan_results/timeseries_glm_validation/lopo_pid_1/timeseries_glm_fit.nc",
+            "stan_results/timeseries_glm_validation/lopo_pid_1/timeseries_glm_summary.csv",
+        ]
