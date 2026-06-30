@@ -250,7 +250,7 @@ Loose-stool posterior predictive checks. (A) Rootogram posterior predictive chec
 #### Treatment Contrast
 
 ```{python}
-#| fig-cap: 'Posterior distribution of the treatment-minus-placebo contrast in mean loose stools. Negative values indicate lower loose-stool burden under active treatment.'
+#| include: false
 if ts_primary is None or "marg_loose_stools_contrast" not in ts_pp_vars:
     _fail_missing("python -m shigactive fit-timeseries")
 else:
@@ -262,8 +262,24 @@ else:
         kind="hist",
         bins=74,
     )
-    _finalize_figure(fig, "fig_results_loose_stool_contrast")
+    _save_only(fig, "fig_results_loose_stool_contrast_hist")
+    fig = render_publication_contrast_kde(
+        draws=draws,
+        xlabel="# Loose Stools",
+        var_name="delta_loose_stools",
+        kind="kde",
+    )
+    _save_only(fig, "fig_results_loose_stool_contrast_kde")
 ```
+
+::: {#fig-loose-stool-contrast layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_loose_stool_contrast_hist.png)
+
+![(B)](_generated_figures/fig_results_loose_stool_contrast_kde.png)
+
+Posterior distribution of the treatment-minus-placebo contrast in mean loose stools. Negative values indicate lower loose-stool burden under active treatment. (A) Histogram view. (B) KDE view.
+:::
 
 ### Stool Grade
 
@@ -350,7 +366,7 @@ Prior-versus-posterior summaries for the dysentery observation model. (A) Dysent
 #### Treatment Contrast
 
 ```{python}
-#| fig-cap: 'Posterior distribution of the treatment-minus-placebo contrast in mean dysenteric stools. Negative values indicate lower dysenteric-stool burden under active treatment.'
+#| include: false
 if ts_primary is None or "marg_dysenteric_stools_contrast" not in ts_pp_vars:
     _fail_missing("python -m shigactive fit-timeseries")
 else:
@@ -362,8 +378,24 @@ else:
         kind="hist",
         bins=60,
     )
-    _finalize_figure(fig, "fig_results_dysentery_contrast")
+    _save_only(fig, "fig_results_dysentery_contrast_hist")
+    fig = render_publication_contrast_kde(
+        draws=draws,
+        xlabel="# Dysenteric Stools",
+        var_name="delta_dysentery",
+        kind="kde",
+    )
+    _save_only(fig, "fig_results_dysentery_contrast_kde")
 ```
+
+::: {#fig-dysentery-contrast layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_dysentery_contrast_hist.png)
+
+![(B)](_generated_figures/fig_results_dysentery_contrast_kde.png)
+
+Posterior distribution of the treatment-minus-placebo contrast in mean dysenteric stools. Negative values indicate lower dysenteric-stool burden under active treatment. (A) Histogram view. (B) KDE view.
+:::
 
 #### PPCs
 
@@ -739,19 +771,35 @@ MAC-plate count posterior predictive checks. (A) Rootogram posterior predictive 
 #### Treatment Contrast
 
 ```{python}
-#| fig-cap: 'Posterior distribution of the treatment-minus-placebo contrast in mean log CFU. Negative values indicate lower mean shedding burden under active treatment.'
+#| include: false
 if ts_primary is None or "marg_mean_log_cfu_contrast" not in ts_pp_vars:
     _fail_missing("python -m shigactive fit-timeseries")
 else:
-    draws = posterior_predictive_1d(primary_idata, "marg_mean_log_cfu_contrast")
+    draws = posterior_predictive_1d(primary_idata, "marg_mean_log_cfu_contrast") / np.log(10.0)
+    fig = render_publication_contrast_kde(
+        draws=draws,
+        xlabel=r"Mean $\log_{10}(\mathrm{CFU}/\mathrm{g})$",
+        var_name="delta_log_cfu",
+        kind="hist",
+    )
+    _save_only(fig, "fig_results_mean_log_cfu_contrast_hist")
     fig = render_publication_contrast_kde(
         draws=draws,
         xlabel=r"Mean $\log_{10}(\mathrm{CFU}/\mathrm{g})$",
         var_name="delta_log_cfu",
         kind="kde",
     )
-    _finalize_figure(fig, "fig_results_mean_log_cfu_contrast")
+    _save_only(fig, "fig_results_mean_log_cfu_contrast_kde")
 ```
+
+::: {#fig-mean-log-cfu-contrast layout-ncol=2}
+
+![(A)](_generated_figures/fig_results_mean_log_cfu_contrast_hist.png)
+
+![(B)](_generated_figures/fig_results_mean_log_cfu_contrast_kde.png)
+
+Posterior distribution of the treatment-minus-placebo contrast in mean log CFU. Negative values indicate lower mean shedding burden under active treatment. (A) Histogram view. (B) KDE view.
+:::
 
 ### Shigellosis Duration
 
@@ -790,10 +838,28 @@ if not any(draws is None or draws.size == 0 for draws in [draws_a, draws_b, draw
         xlabel="Duration Contrast (hours)",
         title="Appendix E Moderate/Severe",
         var_name="delta_duration_modsev",
+        kind="hist",
+        xlim=duration_xlim,
+    )
+    _save_only(fig, "fig_results_duration_contrast_modsev_hist")
+    fig = render_publication_contrast_kde(
+        draws=draws_a,
+        xlabel="Duration Contrast (hours)",
+        title="Appendix E Moderate/Severe",
+        var_name="delta_duration_modsev",
         kind="kde",
         xlim=duration_xlim,
     )
-    _save_only(fig, "fig_results_duration_contrast_modsev")
+    _save_only(fig, "fig_results_duration_contrast_modsev_kde")
+    fig = render_publication_contrast_kde(
+        draws=draws_b,
+        xlabel="Duration Contrast (hours)",
+        title="Appendix E Any",
+        var_name="delta_duration_any",
+        kind="hist",
+        xlim=duration_xlim,
+    )
+    _save_only(fig, "fig_results_duration_contrast_any_hist")
     fig = render_publication_contrast_kde(
         draws=draws_b,
         xlabel="Duration Contrast (hours)",
@@ -802,7 +868,16 @@ if not any(draws is None or draws.size == 0 for draws in [draws_a, draws_b, draw
         kind="kde",
         xlim=duration_xlim,
     )
-    _save_only(fig, "fig_results_duration_contrast_any")
+    _save_only(fig, "fig_results_duration_contrast_any_kde")
+    fig = render_publication_contrast_kde(
+        draws=draws_c,
+        xlabel="Duration Contrast (hours)",
+        title="MacLennan",
+        var_name="delta_duration_maclennan",
+        kind="hist",
+        xlim=duration_xlim,
+    )
+    _save_only(fig, "fig_results_duration_contrast_maclennan_hist")
     fig = render_publication_contrast_kde(
         draws=draws_c,
         xlabel="Duration Contrast (hours)",
@@ -811,22 +886,62 @@ if not any(draws is None or draws.size == 0 for draws in [draws_a, draws_b, draw
         kind="kde",
         xlim=duration_xlim,
     )
-    _save_only(fig, "fig_results_duration_contrast_maclennan")
+    _save_only(fig, "fig_results_duration_contrast_maclennan_kde")
 ```
 
-::: {#fig-duration-contrasts layout="[[1],[1],[1]]"}
+::: {#fig-duration-contrasts layout="[[1,1],[1,1],[1,1]]"}
 
-![(A)](_generated_figures/fig_results_duration_contrast_modsev.png)
+![(A)](_generated_figures/fig_results_duration_contrast_modsev_hist.png)
 
-![(B)](_generated_figures/fig_results_duration_contrast_any.png)
+![(B)](_generated_figures/fig_results_duration_contrast_modsev_kde.png)
 
-![(C)](_generated_figures/fig_results_duration_contrast_maclennan.png)
+![(C)](_generated_figures/fig_results_duration_contrast_any_hist.png)
+
+![(D)](_generated_figures/fig_results_duration_contrast_any_kde.png)
+
+![(E)](_generated_figures/fig_results_duration_contrast_maclennan_hist.png)
+
+![(F)](_generated_figures/fig_results_duration_contrast_maclennan_kde.png)
 
 ::: {}
 :::
 
-Shigellosis-duration treatment contrasts. (A) Treatment contrast in mean duration under the Appendix E moderate/severe definition. (B) Treatment contrast in mean duration under the Appendix E any-shigellosis definition. (C) Treatment contrast in mean duration under the MacLennan consensus definition. Negative values indicate shorter expected duration under active treatment.
+Shigellosis-duration treatment contrasts. (A, B) Treatment contrast in mean duration under the Appendix E moderate/severe definition. (C, D) Treatment contrast in mean duration under the Appendix E any-shigellosis definition. (E, F) Treatment contrast in mean duration under the MacLennan consensus definition. Within each pair, the first panel is a histogram view and the second panel is a KDE view. Negative values indicate shorter expected duration under active treatment.
 :::
+
+### Summary Table
+
+```{python}
+#| tbl-cap: "Posterior summaries for placebo marginal outcome distributions."
+if timeseries_placebo_summary_df.empty:
+    _fail_missing("python -m shigactive fit-timeseries")
+else:
+    display(timeseries_placebo_summary_df.style.hide(axis="index"))
+```
+
+```{python}
+#| tbl-cap: "Posterior summaries for treatment marginal outcome distributions."
+if timeseries_treatment_summary_df.empty:
+    _fail_missing("python -m shigactive fit-timeseries")
+else:
+    display(timeseries_treatment_summary_df.style.hide(axis="index"))
+```
+
+```{python}
+#| tbl-cap: "Posterior summaries for marginal treatment contrasts. Contrasts are treatment minus placebo; negative values indicate benefit for these burden outcomes."
+if timeseries_contrast_summary_df.empty:
+    _fail_missing("python -m shigactive fit-timeseries")
+else:
+    display(timeseries_contrast_summary_df.style.hide(axis="index"))
+```
+
+```{python}
+#| tbl-cap: "Posterior summaries for duration treatment contrasts. Contrasts are treatment minus placebo; negative values indicate shorter duration under active treatment."
+if endpoint_duration_contrast_summary_df.empty:
+    _fail_missing("python -m shigactive fit-endpoint-cut")
+else:
+    display(endpoint_duration_contrast_summary_df.style.hide(axis="index"))
+```
 
 ### Validation
 

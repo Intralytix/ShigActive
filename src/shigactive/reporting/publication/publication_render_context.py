@@ -164,17 +164,26 @@ def summarize_draws(draws: np.ndarray) -> dict[str, float]:
             "median": np.nan,
             "q025": np.nan,
             "q975": np.nan,
+            "hdi025": np.nan,
+            "hdi975": np.nan,
             "sd": np.nan,
             "pd": np.nan,
+            "p_lt_0": np.nan,
+            "p_gt_0": np.nan,
         }
     p_negative = float(np.mean(flat < 0.0))
+    hdi = np.asarray(az.hdi(flat, prob=0.95), dtype=float).reshape(-1)
     return {
         "mean": float(np.mean(flat)),
         "median": float(np.median(flat)),
         "q025": float(np.quantile(flat, 0.025)),
         "q975": float(np.quantile(flat, 0.975)),
+        "hdi025": float(hdi[0]),
+        "hdi975": float(hdi[1]),
         "sd": float(np.std(flat, ddof=1)) if flat.size > 1 else 0.0,
         "pd": float(max(p_negative, 1.0 - p_negative)),
+        "p_lt_0": p_negative,
+        "p_gt_0": float(1.0 - p_negative),
     }
 
 
@@ -184,9 +193,13 @@ def empty_stats() -> dict[str, float]:
         "median": np.nan,
         "q025": np.nan,
         "q975": np.nan,
+        "hdi025": np.nan,
+        "hdi975": np.nan,
         "sd": np.nan,
         "pd": np.nan,
         "probability_direction": np.nan,
+        "p_lt_0": np.nan,
+        "p_gt_0": np.nan,
     }
 
 
@@ -209,6 +222,39 @@ def summary_posterior_draws(idata: Any, row_name: str) -> np.ndarray | None:
     if index < 0 or values.shape[-1] <= index:
         return None
     return values[..., index].reshape(-1)
+
+
+def _fmt_stats_row(
+    *,
+    label: str,
+    draws: np.ndarray,
+    unit: str = "",
+    digits: int = 2,
+    beneficial_direction: str | None = None,
+) -> dict[str, str]:
+    stats = summarize_draws(draws)
+    row = {
+        "Quantity": label,
+        "Mean": fmt_number(stats["mean"], digits),
+        "Median": fmt_number(stats["median"], digits),
+        "SD": fmt_number(stats["sd"], digits),
+        "95% HDI": fmt_interval(stats["hdi025"], stats["hdi975"], digits),
+    }
+    if unit:
+        row["Unit"] = unit
+    if beneficial_direction == "negative":
+        row["Pr(Benefit)"] = fmt_percent(stats["p_lt_0"], 1)
+    elif beneficial_direction == "positive":
+        row["Pr(Benefit)"] = fmt_percent(stats["p_gt_0"], 1)
+    return row
+
+
+def _posterior_or_predictive_draws(idata: Any, var_name: str) -> np.ndarray | None:
+    if "posterior_predictive" in idata and var_name in idata.posterior_predictive:
+        return np.asarray(idata.posterior_predictive[var_name].values, dtype=float)
+    if "posterior" in idata and var_name in idata.posterior:
+        return np.asarray(idata.posterior[var_name].values, dtype=float)
+    return None
 
 
 def build_endpoint_definition_rules_df() -> pd.DataFrame:
@@ -689,7 +735,7 @@ def render_severity_trajectory_figure(
     if control_df.empty or treatment_df.empty:
         return None
     x = np.arange(control_df.shape[0])
-    fig, ax = plt.subplots(figsize=(11.0, 5.5), layout="constrained")
+    fig, ax = plt.subplots(figsize=(8.8, 4.4), layout="constrained")
     ax.plot(x, control_df["mean"], color="#4c78a8", lw=2.2)
     ax.fill_between(x, control_df["q025"], control_df["q975"], color="#4c78a8", alpha=0.18)
     ax.plot(x, treatment_df["mean"], color="#f58518", lw=2.2)
@@ -718,9 +764,10 @@ def render_treatment_effect_trajectory_figure(
     if trajectory_results_df.empty:
         return None
     x = np.arange(trajectory_results_df.shape[0])
-    fig, ax = plt.subplots(figsize=(11.0, 5.5), layout="constrained")
-    ax.plot(x, trajectory_results_df["mean"], color="#2ca02c", lw=2.2)
-    ax.fill_between(x, trajectory_results_df["q025"], trajectory_results_df["q975"], color="#2ca02c", alpha=0.18)
+    color = "#4c78a8"
+    fig, ax = plt.subplots(figsize=(8.8, 4.4), layout="constrained")
+    ax.plot(x, trajectory_results_df["mean"], color=color, lw=2.2)
+    ax.fill_between(x, trajectory_results_df["q025"], trajectory_results_df["q975"], color=color, alpha=0.18)
     ax.axhline(0.0, color="black", lw=1.0, ls="--")
     ax.set_xticks(x)
     ax.set_xticklabels([str(day_label) for day_label in trajectory_results_df["study_day"].astype(int).tolist()])
@@ -730,8 +777,8 @@ def render_treatment_effect_trajectory_figure(
     ax.grid(axis="y", linestyle="--", linewidth=0.5, alpha=0.35)
     ax.legend(
         handles=[
-            Line2D([0], [0], color="#2ca02c", lw=2.2, label="Estimated Effect"),
-            Patch(facecolor="#2ca02c", alpha=0.18, edgecolor="none", label="95% CrI"),
+            Line2D([0], [0], color=color, lw=2.2, label="Estimated Effect"),
+            Patch(facecolor=color, alpha=0.18, edgecolor="none", label="95% CrI"),
         ],
         frameon=True,
     )
@@ -821,6 +868,13 @@ def build_results_context(start: Path | None = None, *, require_artifacts: bool 
         "treatment_count": None,
         "trajectory_results_df": pd.DataFrame(),
         "severity_trajectory_df": pd.DataFrame(),
+        "severity_treatment_summary_df": pd.DataFrame(),
+        "severity_arm_summary_df": pd.DataFrame(),
+        "timeseries_placebo_summary_df": pd.DataFrame(),
+        "timeseries_treatment_summary_df": pd.DataFrame(),
+        "timeseries_contrast_summary_df": pd.DataFrame(),
+        "endpoint_duration_extended_df": pd.DataFrame(),
+        "endpoint_duration_contrast_summary_df": pd.DataFrame(),
         "severity_participant_df": pd.DataFrame(),
         "endpoint_parameter_df": pd.DataFrame(),
         "prior_sensitivity_df": pd.DataFrame(),
@@ -1006,6 +1060,128 @@ def build_results_context(start: Path | None = None, *, require_artifacts: bool 
     if "posterior" in primary_idata:
         ts_pp_vars |= set(primary_idata.posterior.data_vars)
 
+    severity_treatment_summary_df = pd.DataFrame(
+        [
+            {
+                "Study day": int(row["study_day"]),
+                **{
+                    key: value
+                    for key, value in _fmt_stats_row(
+                        label=f"Day {int(row['study_day'])}",
+                        draws=primary_te_draws[:, day_idx],
+                        unit="latent severity difference",
+                        digits=2,
+                        beneficial_direction="negative",
+                    ).items()
+                    if key != "Quantity"
+                },
+            }
+            for day_idx, row in trajectory_results_df.reset_index(drop=True).iterrows()
+        ]
+    )
+
+    severity_arm_rows = []
+    for day_idx, day_label in enumerate(primary_day_labels):
+        for arm_label, arm_draws in [
+            ("Placebo", control_mean_draws[:, day_idx]),
+            ("Treatment", treatment_mean_draws[:, day_idx]),
+        ]:
+            row = _fmt_stats_row(
+                label=f"{arm_label}, day {int(day_label)}",
+                draws=arm_draws,
+                unit="latent severity",
+                digits=2,
+            )
+            row["Study day"] = int(day_label)
+            row["Arm"] = arm_label
+            severity_arm_rows.append(row)
+    severity_arm_summary_df = pd.DataFrame(severity_arm_rows)
+
+    timeseries_placebo_rows = []
+    timeseries_treatment_rows = []
+    timeseries_contrast_rows = []
+
+    def _add_timeseries_rows(
+        label: str,
+        stem: str,
+        unit: str,
+        digits: int = 2,
+        scale: float = 1.0,
+    ) -> None:
+        control_draws = _posterior_or_predictive_draws(primary_idata, f"marg_{stem}_control")
+        treatment_draws = _posterior_or_predictive_draws(primary_idata, f"marg_{stem}_treatment")
+        contrast_draws = _posterior_or_predictive_draws(primary_idata, f"marg_{stem}_contrast")
+        if control_draws is None or treatment_draws is None or contrast_draws is None:
+            return
+        timeseries_placebo_rows.append(
+            _fmt_stats_row(
+                label=label,
+                draws=np.asarray(control_draws, dtype=float).reshape(-1) * scale,
+                unit=unit,
+                digits=digits,
+            )
+        )
+        timeseries_treatment_rows.append(
+            _fmt_stats_row(
+                label=label,
+                draws=np.asarray(treatment_draws, dtype=float).reshape(-1) * scale,
+                unit=unit,
+                digits=digits,
+            )
+        )
+        timeseries_contrast_rows.append(
+            _fmt_stats_row(
+                label=label,
+                draws=np.asarray(contrast_draws, dtype=float).reshape(-1) * scale,
+                unit=unit,
+                digits=digits,
+                beneficial_direction="negative",
+            )
+        )
+
+    LOG10_SCALE = 1.0 / np.log(10.0)
+    for day_idx, day_label in enumerate(primary_day_labels):
+        label = f"Latent severity, day {int(day_label)}"
+        timeseries_placebo_rows.append(
+            _fmt_stats_row(
+                label=label,
+                draws=control_mean_draws[:, day_idx],
+                unit="latent severity",
+                digits=2,
+            )
+        )
+        timeseries_treatment_rows.append(
+            _fmt_stats_row(
+                label=label,
+                draws=treatment_mean_draws[:, day_idx],
+                unit="latent severity",
+                digits=2,
+            )
+        )
+        timeseries_contrast_rows.append(
+            _fmt_stats_row(
+                label=label,
+                draws=primary_te_draws[:, day_idx],
+                unit="latent severity difference",
+                digits=2,
+                beneficial_direction="negative",
+            )
+        )
+    contrast_specs = [
+        ("Total loose stools", "loose_stools", "loose stools", 2, 1.0),
+        ("Peak daily loose stools", "peak_loose_stools", "loose stools", 2, 1.0),
+        ("Total dysenteric stools", "dysenteric_stools", "dysenteric stools", 2, 1.0),
+        ("Total stool weight", "total_stool_weight", "g", 1, 1.0),
+        ("Peak daily stool weight", "peak_stool_weight", "g", 1, 1.0),
+        ("Mean shedding burden", "mean_log_cfu", "log10 CFU/g", 2, LOG10_SCALE),
+        ("Peak shedding burden", "peak_log_cfu", "log10 CFU/g", 2, LOG10_SCALE),
+    ]
+    for label, stem, unit, digits, scale in contrast_specs:
+        _add_timeseries_rows(label, stem, unit, digits=digits, scale=scale)
+    timeseries_placebo_summary_df = pd.DataFrame(timeseries_placebo_rows)
+    timeseries_treatment_summary_df = pd.DataFrame(timeseries_treatment_rows)
+    timeseries_contrast_summary_df = pd.DataFrame(timeseries_contrast_rows)
+
     def _valid_coord_labels(dim_name: str) -> set[int]:
         for group_name in ["posterior_predictive", "observed_data"]:
             group = getattr(primary_idata, group_name, None)
@@ -1169,6 +1345,29 @@ def build_results_context(start: Path | None = None, *, require_artifacts: bool 
         )
     endpoint_parameter_df = pd.DataFrame(endpoint_parameter_rows)
 
+    endpoint_duration_contrast_rows = []
+    for spec in endpoint_specs:
+        endpoint_definition = spec["definition"]
+        payload = endpoint_bundles.get(endpoint_definition, {})
+        bundle = payload.get("bundle")
+        if bundle is None:
+            continue
+        duration_draws = bundle.get("duration_draws")
+        if duration_draws is None:
+            continue
+        if "duration_mean_contrast" not in duration_draws:
+            continue
+        row = _fmt_stats_row(
+            label="Treatment-minus-placebo duration contrast",
+            draws=duration_draws["duration_mean_contrast"].to_numpy(dtype=float),
+            unit="hours",
+            digits=1,
+            beneficial_direction="negative",
+        )
+        endpoint_duration_contrast_rows.append({"Endpoint": spec["full_label"], **row})
+    endpoint_duration_contrast_summary_df = pd.DataFrame(endpoint_duration_contrast_rows)
+    endpoint_duration_extended_df = endpoint_duration_contrast_summary_df
+
     prior_sensitivity_curve_df = validation_summary_bundle.get("prior_sensitivity", pd.DataFrame()).copy()
     lopo_effect_df = validation_summary_bundle.get("lopo", pd.DataFrame()).copy()
     prior_sensitivity_df = pd.DataFrame()
@@ -1222,6 +1421,13 @@ def build_results_context(start: Path | None = None, *, require_artifacts: bool 
             "treatment_count": treatment_count,
             "trajectory_results_df": trajectory_results_df,
             "severity_trajectory_df": severity_trajectory_df,
+            "severity_treatment_summary_df": severity_treatment_summary_df,
+            "severity_arm_summary_df": severity_arm_summary_df,
+            "timeseries_placebo_summary_df": timeseries_placebo_summary_df,
+            "timeseries_treatment_summary_df": timeseries_treatment_summary_df,
+            "timeseries_contrast_summary_df": timeseries_contrast_summary_df,
+            "endpoint_duration_extended_df": endpoint_duration_extended_df,
+            "endpoint_duration_contrast_summary_df": endpoint_duration_contrast_summary_df,
             "severity_participant_df": severity_participant_df,
             "endpoint_parameter_df": endpoint_parameter_df,
             "prior_sensitivity_df": prior_sensitivity_df,
